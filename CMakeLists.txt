@@ -1,0 +1,39 @@
+cmake_minimum_required(VERSION 3.20)
+project(hft_engine LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(HFT_ENABLE_SANITIZERS "Enable ASan and UBSan" OFF)
+option(HFT_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
+option(HFT_BUILD_PHASE_01 "Build 01-telemetry-core" ON)
+
+add_library(hft_strict_options INTERFACE)
+target_compile_options(hft_strict_options INTERFACE
+    -fno-exceptions
+    -fno-rtti
+    -Wall
+    -Wextra
+    -Wpedantic
+    -Wconversion
+    -Wshadow
+    -Werror
+)
+
+if(HFT_ENABLE_SANITIZERS)
+    target_compile_options(hft_strict_options INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(hft_strict_options INTERFACE -fsanitize=address,undefined)
+elseif(HFT_ENABLE_TSAN)
+    target_compile_options(hft_strict_options INTERFACE -fsanitize=thread -fno-omit-frame-pointer)
+    target_link_options(hft_strict_options INTERFACE -fsanitize=thread)
+endif()
+
+include(CTest)
+
+add_subdirectory(common)
+
+if(HFT_BUILD_PHASE_01)
+    add_subdirectory(01-telemetry-core)
+endif()
