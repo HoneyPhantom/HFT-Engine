@@ -20,7 +20,7 @@ const char* level_tag(LogLevel level) noexcept {
         case LogLevel::kWarn:  return "WARN ";
         case LogLevel::kError: return "ERROR";
     }
-    return "INFO ";
+    HFT_UNREACHABLE();
 }
 
 }  // namespace
@@ -30,7 +30,7 @@ AsyncLogger::AsyncLogger(std::FILE* output, LogLevel min_level, bool owns_file) 
       owns_file_(owns_file && output != nullptr),
       min_level_(min_level),
       start_cycles_(TscClock::now_cycles()),
-      ring_(std::make_unique<SpscRingBuffer<LogEntry, kQueueCapacity>>()) {
+      ring_(std::make_unique<ZeroCopySPSC<LogEntry, kQueueCapacity>>()) {
     (void)TscClock::instance();
 }
 
@@ -77,21 +77,21 @@ bool AsyncLogger::try_log(LogLevel level, std::string_view message) noexcept {
         static_cast<std::uint8_t>(min_level_.load(std::memory_order_relaxed))) {
         return true;
     }
-    LogEntry entry;
-    entry.tsc_cycles = TscClock::now_cycles();
-    entry.seq = next_seq_++;
-    entry.level = level;
-    const std::size_t copy_len = std::min(message.size(), LogEntry::kMaxMsgLen - 1);
-    entry.msg_len = static_cast<std::uint8_t>(copy_len);
-    if (copy_len > 0) {
-        std::memcpy(entry.msg, message.data(), copy_len);
-    }
-    entry.msg[copy_len] = '\0';
-
-    if (!ring_->try_push(entry)) [[unlikely]] {
+    LogEntry* slot = ring_->get_write_slot();
+    if (slot == nullptr) [[unlikely]] {
         dropped_count_.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
+    slot->tsc_cycles = TscClock::now_cycles();
+    slot->seq = next_seq_++;
+    slot->level = level;
+    const std::size_t copy_len = std::min(message.size(), LogEntry::kMaxMsgLen - 1);
+    slot->msg_len = static_cast<std::uint8_t>(copy_len);
+    if (copy_len > 0) {
+        std::memcpy(slot->msg, message.data(), copy_len);
+    }
+    slot->msg[copy_len] = '\0';
+    ring_->commit_write();
     return true;
 }
 
@@ -100,30 +100,30 @@ bool AsyncLogger::try_logf(LogLevel level, const char* fmt, ...) noexcept {
         static_cast<std::uint8_t>(min_level_.load(std::memory_order_relaxed))) {
         return true;
     }
-    LogEntry entry;
-    entry.tsc_cycles = TscClock::now_cycles();
-    entry.seq = next_seq_++;
-    entry.level = level;
-
-    va_list args;
-    va_start(args, fmt);
-    const int written = std::vsnprintf(entry.msg, LogEntry::kMaxMsgLen, fmt, args);
-    va_end(args);
-
-    if (written <= 0) {
-        entry.msg_len = 0;
-        entry.msg[0] = '\0';
-    } else {
-        const std::size_t bounded =
-            std::min(static_cast<std::size_t>(written), LogEntry::kMaxMsgLen - 1);
-        entry.msg_len = static_cast<std::uint8_t>(bounded);
-        entry.msg[bounded] = '\0';
-    }
-
-    if (!ring_->try_push(entry)) [[unlikely]] {
+    LogEntry* slot = ring_->get_write_slot();
+    if (slot == nullptr) [[unlikely]] {
         dropped_count_.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
+    slot->tsc_cycles = TscClock::now_cycles();
+    slot->seq = next_seq_++;
+    slot->level = level;
+
+    va_list args;
+    va_start(args, fmt);
+    const int written = std::vsnprintf(slot->msg, LogEntry::kMaxMsgLen, fmt, args);
+    va_end(args);
+
+    if (written <= 0) {
+        slot->msg_len = 0;
+        slot->msg[0] = '\0';
+    } else {
+        const std::size_t bounded =
+            std::min(static_cast<std::size_t>(written), LogEntry::kMaxMsgLen - 1);
+        slot->msg_len = static_cast<std::uint8_t>(bounded);
+        slot->msg[bounded] = '\0';
+    }
+    ring_->commit_write();
     return true;
 }
 
@@ -153,10 +153,14 @@ void AsyncLogger::worker_loop() noexcept {
 
 std::size_t AsyncLogger::drain_batch() noexcept {
     constexpr std::size_t kMaxBatch = 64;
-    LogEntry entry;
     std::size_t count = 0;
-    while (count < kMaxBatch && ring_->try_pop(entry)) {
-        write_entry(entry);
+    while (count < kMaxBatch) {
+        const LogEntry* slot = ring_->peek_read_slot();
+        if (slot == nullptr) {
+            break;
+        }
+        write_entry(*slot);
+        ring_->commit_read();
         ++count;
     }
     if (count > 0) {

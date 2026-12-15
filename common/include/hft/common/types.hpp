@@ -72,5 +72,7 @@ struct Qty {
 
 static_assert(std::is_trivially_copyable_v<Price>);
 static_assert(std::is_trivially_copyable_v<Qty>);
+static_assert(sizeof(Price) == 8 && alignof(Price) == 8);
+static_assert(sizeof(Qty) == 8 && alignof(Qty) == 8);
 
 }  // namespace hft::common

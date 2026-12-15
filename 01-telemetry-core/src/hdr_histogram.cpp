@@ -4,6 +4,8 @@
 #include <bit>
 #include <cmath>
 
+#include "hft/common/platform.hpp"
+
 namespace hft::telemetry {
 
 HdrHistogram::HdrHistogram(std::uint64_t lowest_discernible_value,
@@ -46,6 +48,7 @@ HdrHistogram::HdrHistogram(std::uint64_t lowest_discernible_value,
 }
 
 std::size_t HdrHistogram::counts_index_for(std::uint64_t value) const noexcept {
+    HFT_INVARIANT(value <= highest_trackable_value_);
     const std::uint32_t pow2_ceiling =
         static_cast<std::uint32_t>(std::bit_width(value | sub_bucket_mask_));
     const std::uint32_t bucket =

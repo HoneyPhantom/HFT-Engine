@@ -20,7 +20,7 @@ function(hft_add_telemetry_test target_name source_file)
     add_test(NAME ${target_name} COMMAND ${target_name})
 endfunction()
 
-hft_add_telemetry_test(test_spsc_ring_buffer tests/test_spsc_ring_buffer.cpp)
+hft_add_telemetry_test(test_zero_copy_spsc tests/test_zero_copy_spsc.cpp)
 hft_add_telemetry_test(test_tsc_clock tests/test_tsc_clock.cpp)
 hft_add_telemetry_test(test_hdr_histogram tests/test_hdr_histogram.cpp)
 hft_add_telemetry_test(test_async_logger tests/test_async_logger.cpp)

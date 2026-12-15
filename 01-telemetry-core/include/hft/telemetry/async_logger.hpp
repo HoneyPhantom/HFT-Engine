@@ -7,7 +7,7 @@
 #include <string_view>
 #include <thread>
 
-#include "hft/telemetry/spsc_ring_buffer.hpp"
+#include "hft/telemetry/zero_copy_spsc.hpp"
 
 namespace hft::telemetry {
 
@@ -76,7 +76,7 @@ private:
     std::uint64_t start_cycles_{0};
     std::uint32_t next_seq_{0};
 
-    std::unique_ptr<SpscRingBuffer<LogEntry, kQueueCapacity>> ring_;
+    std::unique_ptr<ZeroCopySPSC<LogEntry, kQueueCapacity>> ring_;
     std::atomic<bool> running_{false};
     std::atomic<std::uint64_t> logged_count_{0};
     std::atomic<std::uint64_t> dropped_count_{0};

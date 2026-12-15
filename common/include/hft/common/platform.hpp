@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <utility>
 
 #if defined(__x86_64__) || defined(_M_X64)
 #define HFT_ARCH_X86_64 1
@@ -36,3 +39,19 @@ inline void compiler_barrier() noexcept {
 
 #define HFT_ALIGN_CACHELINE alignas(::hft::common::kCacheLineSize)
 #define HFT_FORCEINLINE __attribute__((always_inline)) inline
+#define HFT_UNREACHABLE() ::std::unreachable()
+
+#if defined(NDEBUG)
+#define HFT_ASSUME(expr) [[assume(expr)]]
+#define HFT_INVARIANT(expr) [[assume(expr)]]
+#else
+#define HFT_ASSUME(expr) [[assume(expr)]]
+#define HFT_INVARIANT(expr)                                                      \
+    do {                                                                         \
+        if (!(expr)) [[unlikely]] {                                              \
+            std::fprintf(stderr, "HFT_INVARIANT failed at %s:%d: %s\n",          \
+                         __FILE__, __LINE__, #expr);                             \
+            std::abort();                                                        \
+        }                                                                        \
+    } while (false)
+#endif

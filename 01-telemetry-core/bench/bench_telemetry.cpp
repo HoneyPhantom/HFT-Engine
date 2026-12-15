@@ -7,40 +7,46 @@
 #include "hft/common/platform.hpp"
 #include "hft/telemetry/async_logger.hpp"
 #include "hft/telemetry/hdr_histogram.hpp"
-#include "hft/telemetry/spsc_ring_buffer.hpp"
 #include "hft/telemetry/tsc_clock.hpp"
+#include "hft/telemetry/zero_copy_spsc.hpp"
 
 using hft::telemetry::AsyncLogger;
 using hft::telemetry::HdrHistogram;
 using hft::telemetry::LogLevel;
-using hft::telemetry::SpscRingBuffer;
 using hft::telemetry::TscClock;
+using hft::telemetry::ZeroCopySPSC;
 
 namespace {
 
-struct Msg {
+struct alignas(64) Msg {
     std::uint64_t seq{0};
     std::uint64_t tsc{0};
+    std::uint8_t pad[48]{};
 };
 
 void bench_spsc_throughput() {
     constexpr std::uint64_t kTotalMsgs = 20'000'000;
-    auto ring = std::make_unique<SpscRingBuffer<Msg, 65536>>();
+    auto ring = std::make_unique<ZeroCopySPSC<Msg, 65536>>();
 
     const auto t0 = std::chrono::steady_clock::now();
     std::thread producer([&]() {
         for (std::uint64_t i = 1; i <= kTotalMsgs; ++i) {
-            Msg m{i, 0};
-            while (!ring->try_push(m)) {
+            Msg* slot = nullptr;
+            while ((slot = ring->get_write_slot()) == nullptr) {
                 hft::common::cpu_relax();
             }
+            slot->seq = i;
+            slot->tsc = 0;
+            ring->commit_write();
         }
     });
 
     std::uint64_t received = 0;
-    Msg out;
     while (received < kTotalMsgs) {
-        if (ring->try_pop(out)) {
+        const Msg* slot = ring->peek_read_slot();
+        if (slot != nullptr) {
+            (void)slot->seq;
+            ring->commit_read();
             ++received;
         } else {
             hft::common::cpu_relax();
@@ -49,26 +55,26 @@ void bench_spsc_throughput() {
     producer.join();
     const auto t1 = std::chrono::steady_clock::now();
 
-    const double secs =
-        std::chrono::duration<double>(t1 - t0).count();
+    const double secs = std::chrono::duration<double>(t1 - t0).count();
     const double mops = static_cast<double>(kTotalMsgs) / secs / 1e6;
-    std::printf("[SPSC 2-Thread Throughput] %.2f M msgs/sec (%llu msgs in %.3f s)\n",
+    std::printf("[ZeroCopySPSC 2-Thread Throughput (64B slot)] %.2f M msgs/sec (%llu msgs in %.3f s)\n",
                 mops, static_cast<unsigned long long>(kTotalMsgs), secs);
 }
 
 void bench_spsc_oneway_latency() {
     constexpr std::size_t kSamples = 1'000'000;
     auto& clock = TscClock::instance();
-    auto ring = std::make_unique<SpscRingBuffer<Msg, 1024>>();
+    auto ring = std::make_unique<ZeroCopySPSC<Msg, 1024>>();
     HdrHistogram hist(1, 10'000'000, 3);
 
     std::thread consumer([&]() {
         std::size_t count = 0;
-        Msg out;
         while (count < kSamples) {
-            if (ring->try_pop(out)) {
+            const Msg* slot = ring->peek_read_slot();
+            if (slot != nullptr) {
                 const std::uint64_t now = TscClock::stop_cycles();
-                const std::uint64_t delta = now > out.tsc ? (now - out.tsc) : 0;
+                const std::uint64_t delta = now > slot->tsc ? (now - slot->tsc) : 0;
+                ring->commit_read();
                 hist.record(clock.cycles_to_ns(delta));
                 ++count;
             } else {
@@ -78,23 +84,26 @@ void bench_spsc_oneway_latency() {
     });
 
     for (std::size_t i = 0; i < kSamples; ++i) {
-        Msg m{i, TscClock::start_cycles()};
-        while (!ring->try_push(m)) {
+        Msg* slot = nullptr;
+        while ((slot = ring->get_write_slot()) == nullptr) {
             hft::common::cpu_relax();
         }
+        slot->seq = i;
+        slot->tsc = TscClock::start_cycles();
+        ring->commit_write();
         for (int spin = 0; spin < 20; ++spin) {
             hft::common::cpu_relax();
         }
     }
 
     consumer.join();
-    hist.print_summary(stdout, "SPSC One-Way Latency", "ns");
+    hist.print_summary(stdout, "ZeroCopySPSC One-Way Latency", "ns");
 }
 
 void bench_spsc_single_thread_push_pop() {
     constexpr std::size_t kIters = 2'000'000;
     auto& clock = TscClock::instance();
-    auto ring = std::make_unique<SpscRingBuffer<std::uint64_t, 1024>>();
+    auto ring = std::make_unique<ZeroCopySPSC<std::uint64_t, 1024>>();
     HdrHistogram hist(1, 1'000'000, 3);
 
     std::uint64_t val = 0;
@@ -105,7 +114,7 @@ void bench_spsc_single_thread_push_pop() {
         const std::uint64_t c1 = TscClock::stop_cycles();
         hist.record(clock.cycles_to_ns(c1 - c0));
     }
-    hist.print_summary(stdout, "SPSC Single-Thread Push+Pop", "ns");
+    hist.print_summary(stdout, "ZeroCopySPSC Single-Thread Push+Pop", "ns");
 }
 
 void bench_async_logger_hot_path() {

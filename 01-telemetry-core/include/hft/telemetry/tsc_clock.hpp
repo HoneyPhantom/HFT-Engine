@@ -53,11 +53,13 @@ public:
     }
 
     [[nodiscard]] HFT_FORCEINLINE std::uint64_t cycles_to_ns(std::uint64_t cycles) const noexcept {
+        HFT_INVARIANT(mul_ > 0);
         const unsigned __int128 prod = static_cast<unsigned __int128>(cycles) * mul_;
         return static_cast<std::uint64_t>((prod + (1ULL << (kShift - 1))) >> kShift);
     }
 
     [[nodiscard]] HFT_FORCEINLINE std::uint64_t ns_to_cycles(std::uint64_t ns) const noexcept {
+        HFT_INVARIANT(inv_mul_ > 0);
         const unsigned __int128 prod = static_cast<unsigned __int128>(ns) * inv_mul_;
         return static_cast<std::uint64_t>((prod + (1ULL << (kShift - 1))) >> kShift);
     }
