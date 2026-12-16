@@ -13,36 +13,43 @@ namespace hft::exchange {
 inline constexpr int kMaxPriceLevels = 4096;
 inline constexpr std::uint8_t kMdFlagFillUpdate = 0x01;
 
-struct RestingOrder {
+struct alignas(64) RestingOrder {
+    std::int64_t qty{0};
+    std::int64_t price_ticks{0};
     common::OrderId exch_order_id{0};
     common::OrderId cl_order_id{0};
     common::TimestampNs timestamp_ns{0};
-    std::int64_t price_ticks{0};
-    std::int64_t qty{0};
     std::uint32_t client_id{0};
     std::uint32_t prev_idx{kNullIdx};
     std::uint32_t next_idx{kNullIdx};
     int level_idx{0};
     common::Side side{common::Side::kBuy};
+    std::uint8_t reserved[7]{};
 };
 
+static_assert(sizeof(RestingOrder) == 64 && alignof(RestingOrder) == 64);
 static_assert(std::is_trivially_copyable_v<RestingOrder>);
 
-struct PriceLevel {
+struct alignas(16) PriceLevel {
+    std::int64_t total_qty{0};
     std::uint32_t head{kNullIdx};
     std::uint32_t tail{kNullIdx};
-    std::int64_t total_qty{0};
-    std::uint32_t order_count{0};
 
     [[nodiscard]] bool empty() const noexcept { return head == kNullIdx; }
 };
 
+static_assert(sizeof(PriceLevel) == 16 && alignof(PriceLevel) == 16);
+
+#pragma pack(push, 4)
 struct ClientOrderKey {
-    std::uint32_t client_id{0};
     common::OrderId cl_order_id{0};
+    std::uint32_t client_id{0};
 
     constexpr bool operator==(const ClientOrderKey&) const noexcept = default;
 };
+#pragma pack(pop)
+
+static_assert(sizeof(ClientOrderKey) == 12 && alignof(ClientOrderKey) == 4);
 
 struct ClientOrderKeyHasher {
     [[nodiscard]] HFT_FORCEINLINE std::size_t operator()(const ClientOrderKey& k) const noexcept {
@@ -54,10 +61,10 @@ struct ClientOrderKeyHasher {
 };
 
 struct ExchangeConfig {
-    common::SymbolId symbol_id{1};
     common::Price base_price{common::Price::from_double(90.00)};
     common::Price tick_size{common::Price::from_ticks(100)};
     std::size_t max_orders{65536};
+    common::SymbolId symbol_id{1};
 };
 
 struct EventSink {
@@ -118,21 +125,19 @@ private:
                      common::RejectReason reason,
                      common::TimestampNs ts_ns) noexcept;
 
-    ExchangeConfig cfg_;
-    Pricemap<kMaxPriceLevels> bid_mask_;
-    Pricemap<kMaxPriceLevels> ask_mask_;
-    std::array<PriceLevel, kMaxPriceLevels> bids_{};
-    std::array<PriceLevel, kMaxPriceLevels> asks_{};
-    int best_bid_idx_{-1};
-    int best_ask_idx_{-1};
-
+    HFT_ALIGN_CACHELINE Pricemap<kMaxPriceLevels> bid_mask_;
+    HFT_ALIGN_CACHELINE Pricemap<kMaxPriceLevels> ask_mask_;
+    HFT_ALIGN_CACHELINE std::array<PriceLevel, kMaxPriceLevels> bids_{};
+    HFT_ALIGN_CACHELINE std::array<PriceLevel, kMaxPriceLevels> asks_{};
     OrderPool<RestingOrder> pool_;
     FlatIndexMap<ClientOrderKey, ClientOrderKeyHasher> order_map_;
-
+    ExchangeConfig cfg_;
     common::OrderId next_exch_order_id_{1};
     std::uint64_t next_exec_id_{1};
     common::SeqNum next_exec_seq_{1};
     common::SeqNum next_md_seq_{1};
+    int best_bid_idx_{-1};
+    int best_ask_idx_{-1};
 };
 
 }  // namespace hft::exchange

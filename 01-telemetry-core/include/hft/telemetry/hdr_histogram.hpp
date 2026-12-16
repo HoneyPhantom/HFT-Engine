@@ -48,17 +48,16 @@ private:
 
     std::uint64_t lowest_discernible_value_{1};
     std::uint64_t highest_trackable_value_{10'000'000};
-    std::uint32_t unit_magnitude_{0};
-    std::uint32_t sub_bucket_half_count_magnitude_{0};
-    std::uint32_t sub_bucket_count_{0};
-    std::uint32_t sub_bucket_half_count_{0};
     std::uint64_t sub_bucket_mask_{0};
-    std::uint32_t bucket_count_{0};
-
     std::uint64_t total_count_{0};
     std::uint64_t min_value_{UINT64_MAX};
     std::uint64_t max_value_{0};
     std::vector<std::uint64_t> counts_;
+    std::uint32_t unit_magnitude_{0};
+    std::uint32_t sub_bucket_half_count_magnitude_{0};
+    std::uint32_t sub_bucket_count_{0};
+    std::uint32_t sub_bucket_half_count_{0};
+    std::uint32_t bucket_count_{0};
 };
 
 }  // namespace hft::telemetry

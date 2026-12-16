@@ -169,4 +169,44 @@ HFT_TEST("matching_cancel_and_replace_priority") {
     }
 }
 
+HFT_TEST("flat_index_map_anti_clustering_and_churn") {
+    struct ConstHash {
+        std::size_t operator()(std::uint64_t) const noexcept { return 0x12345ULL; }
+    };
+
+    FlatIndexMap<std::uint64_t, ConstHash> map(32);
+    for (std::uint64_t i = 1; i <= 24; ++i) {
+        HFT_CHECK(map.insert(i, static_cast<std::uint32_t>(i * 10)));
+    }
+    HFT_CHECK(map.size() == 24);
+    for (std::uint64_t i = 1; i <= 16; ++i) {
+        HFT_CHECK(map.erase(i));
+    }
+    HFT_CHECK(map.size() == 8);
+    for (std::uint64_t i = 25; i <= 40; ++i) {
+        HFT_CHECK(map.insert(i, static_cast<std::uint32_t>(i * 10)));
+    }
+    for (std::uint64_t i = 17; i <= 40; ++i) {
+        HFT_CHECK(map.find(i) == static_cast<std::uint32_t>(i * 10));
+    }
+    for (std::uint64_t i = 1; i <= 16; ++i) {
+        HFT_CHECK(map.find(i) == kNullIdx);
+    }
+
+    FlatIndexMap<ClientOrderKey, ClientOrderKeyHasher> churn(64);
+    for (std::uint64_t round = 0; round < 500; ++round) {
+        for (std::uint64_t k = 1; k <= 40; ++k) {
+            const ClientOrderKey key{round * 100 + k, static_cast<std::uint32_t>(k & 3U)};
+            HFT_REQUIRE(churn.insert(key, static_cast<std::uint32_t>(k)));
+            HFT_CHECK(churn.find(key) == static_cast<std::uint32_t>(k));
+        }
+        for (std::uint64_t k = 1; k <= 40; ++k) {
+            const ClientOrderKey key{round * 100 + k, static_cast<std::uint32_t>(k & 3U)};
+            HFT_REQUIRE(churn.erase(key));
+            HFT_CHECK(churn.find(key) == kNullIdx);
+        }
+    }
+    HFT_CHECK(churn.size() == 0);
+}
+
 HFT_TEST_MAIN()

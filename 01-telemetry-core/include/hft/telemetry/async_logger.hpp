@@ -19,7 +19,7 @@ enum class LogLevel : std::uint8_t {
     kError,
 };
 
-struct LogEntry {
+struct HFT_ALIGN_CACHELINE LogEntry {
     static constexpr std::size_t kMaxMsgLen = 114;
 
     std::uint64_t tsc_cycles{0};
@@ -30,6 +30,7 @@ struct LogEntry {
 };
 
 static_assert(sizeof(LogEntry) == 128);
+static_assert(alignof(LogEntry) == common::kCacheLineSize);
 static_assert(std::is_trivially_copyable_v<LogEntry>);
 
 class AsyncLogger {

@@ -8,8 +8,8 @@ namespace hft::exchange {
 namespace {
 
 std::size_t next_pow2_at_least(std::size_t n) noexcept {
-    if (n <= 2) {
-        return 2;
+    if (n <= 8) {
+        return 8;
     }
     return std::bit_ceil(n);
 }
@@ -17,9 +17,9 @@ std::size_t next_pow2_at_least(std::size_t n) noexcept {
 }  // namespace
 
 MatchingEngine::MatchingEngine(const ExchangeConfig& cfg) noexcept
-    : cfg_(cfg),
-      pool_(cfg.max_orders),
-      order_map_(next_pow2_at_least(cfg.max_orders * 2)) {}
+    : pool_(cfg.max_orders),
+      order_map_(next_pow2_at_least(cfg.max_orders * 2)),
+      cfg_(cfg) {}
 
 void MatchingEngine::reset() noexcept {
     bid_mask_.clear_all();
@@ -86,7 +86,6 @@ void MatchingEngine::push_back_to_level(PriceLevel& level, std::uint32_t node_id
         level.tail = node_idx;
     }
     level.total_qty += ord.qty;
-    ++level.order_count;
 }
 
 void MatchingEngine::erase_from_level(PriceLevel& level, std::uint32_t node_idx) noexcept {
@@ -104,7 +103,6 @@ void MatchingEngine::erase_from_level(PriceLevel& level, std::uint32_t node_idx)
     }
 
     level.total_qty -= ord.qty;
-    --level.order_count;
     ord.prev_idx = kNullIdx;
     ord.next_idx = kNullIdx;
 }
@@ -192,7 +190,7 @@ void MatchingEngine::handle_new_order(const common::ClientOrderMsg& msg,
         limit_price_ticks = level_to_price(limit_lvl);
     }
 
-    if (order_map_.find(ClientOrderKey{msg.client_id, msg.cl_order_id}) != kNullIdx) [[unlikely]] {
+    if (order_map_.find(ClientOrderKey{msg.cl_order_id, msg.client_id}) != kNullIdx) [[unlikely]] {
         emit_reject(sink, msg, common::RejectReason::kDuplicateOrderId, ts_ns);
         return;
     }
@@ -321,7 +319,7 @@ void MatchingEngine::execute_and_maybe_rest(std::uint32_t client_id,
 
                 if (maker_leaves == 0) {
                     const common::OrderId maker_exch_id = maker.exch_order_id;
-                    order_map_.erase(ClientOrderKey{maker.client_id, maker.cl_order_id});
+                    order_map_.erase(ClientOrderKey{maker.cl_order_id, maker.client_id});
                     erase_from_level(level, maker_idx);
                     pool_.deallocate(maker_idx);
 
@@ -417,7 +415,7 @@ void MatchingEngine::execute_and_maybe_rest(std::uint32_t client_id,
 
                 if (maker_leaves == 0) {
                     const common::OrderId maker_exch_id = maker.exch_order_id;
-                    order_map_.erase(ClientOrderKey{maker.client_id, maker.cl_order_id});
+                    order_map_.erase(ClientOrderKey{maker.cl_order_id, maker.client_id});
                     erase_from_level(level, maker_idx);
                     pool_.deallocate(maker_idx);
 
@@ -506,7 +504,7 @@ void MatchingEngine::execute_and_maybe_rest(std::uint32_t client_id,
     resting.level_idx = limit_level_idx;
     resting.side = side;
 
-    if (!order_map_.insert(ClientOrderKey{client_id, cl_order_id}, node_idx)) [[unlikely]] {
+    if (!order_map_.insert(ClientOrderKey{cl_order_id, client_id}, node_idx)) [[unlikely]] {
         pool_.deallocate(node_idx);
         return;
     }
@@ -538,7 +536,7 @@ void MatchingEngine::execute_and_maybe_rest(std::uint32_t client_id,
 void MatchingEngine::handle_cancel_order(const common::ClientOrderMsg& msg,
                                          common::TimestampNs ts_ns,
                                          EventSink& sink) noexcept {
-    const ClientOrderKey orig_key{msg.client_id, msg.orig_cl_order_id};
+    const ClientOrderKey orig_key{msg.orig_cl_order_id, msg.client_id};
     const std::uint32_t node_idx = order_map_.find(orig_key);
     if (node_idx == kNullIdx) [[unlikely]] {
         emit_reject(sink, msg, common::RejectReason::kUnknownOrder, ts_ns);
@@ -613,14 +611,14 @@ void MatchingEngine::handle_replace_order(const common::ClientOrderMsg& msg,
         return;
     }
 
-    const ClientOrderKey orig_key{msg.client_id, msg.orig_cl_order_id};
+    const ClientOrderKey orig_key{msg.orig_cl_order_id, msg.client_id};
     const std::uint32_t node_idx = order_map_.find(orig_key);
     if (node_idx == kNullIdx) [[unlikely]] {
         emit_reject(sink, msg, common::RejectReason::kUnknownOrder, ts_ns);
         return;
     }
 
-    const ClientOrderKey new_key{msg.client_id, msg.cl_order_id};
+    const ClientOrderKey new_key{msg.cl_order_id, msg.client_id};
     if (msg.cl_order_id != msg.orig_cl_order_id && order_map_.find(new_key) != kNullIdx) [[unlikely]] {
         emit_reject(sink, msg, common::RejectReason::kDuplicateOrderId, ts_ns);
         return;

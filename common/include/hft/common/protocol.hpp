@@ -62,7 +62,7 @@ enum class RejectReason : std::uint8_t {
 
 #pragma pack(push, 1)
 
-struct MdMessage {
+struct alignas(64) MdMessage {
     std::uint32_t magic{kMdMagic};
     std::uint32_t symbol_id{0};
     SeqNum seq_num{0};
@@ -77,7 +77,7 @@ struct MdMessage {
     std::uint8_t reserved[5]{};
 };
 
-struct ClientOrderMsg {
+struct alignas(8) ClientOrderMsg {
     std::uint32_t magic{kOrderMagic};
     SymbolId symbol_id{0};
     std::uint32_t client_id{0};
@@ -92,7 +92,7 @@ struct ClientOrderMsg {
     TimestampNs client_ts_ns{0};
 };
 
-struct ExecReport {
+struct alignas(8) ExecReport {
     std::uint32_t magic{kExecMagic};
     SymbolId symbol_id{0};
     std::uint32_t client_id{0};
@@ -112,9 +112,9 @@ struct ExecReport {
 
 #pragma pack(pop)
 
-static_assert(sizeof(MdMessage) == 64);
-static_assert(sizeof(ClientOrderMsg) == 56);
-static_assert(sizeof(ExecReport) == 80);
+static_assert(sizeof(MdMessage) == 64 && alignof(MdMessage) == 64);
+static_assert(sizeof(ClientOrderMsg) == 56 && alignof(ClientOrderMsg) == 8);
+static_assert(sizeof(ExecReport) == 80 && alignof(ExecReport) == 8);
 static_assert(std::is_trivially_copyable_v<MdMessage>);
 static_assert(std::is_trivially_copyable_v<ClientOrderMsg>);
 static_assert(std::is_trivially_copyable_v<ExecReport>);
