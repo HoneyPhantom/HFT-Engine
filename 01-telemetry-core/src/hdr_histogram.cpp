@@ -45,6 +45,10 @@ HdrHistogram::HdrHistogram(std::uint64_t lowest_discernible_value,
     const std::size_t counts_len =
         static_cast<std::size_t>(bucket_count_ + 1) * sub_bucket_half_count_;
     counts_.assign(counts_len, 0);
+    for (std::size_t i = 0; i < counts_len; i += 512) {
+        volatile std::uint64_t* p = &counts_[i];
+        *p = 0;
+    }
 }
 
 std::size_t HdrHistogram::counts_index_for(std::uint64_t value) const noexcept {

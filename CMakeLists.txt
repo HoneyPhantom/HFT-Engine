@@ -11,6 +11,7 @@ option(HFT_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
 option(HFT_BUILD_PHASE_01 "Build 01-telemetry-core" ON)
 option(HFT_BUILD_PHASE_02 "Build 02-sim-exchange" ON)
 option(HFT_BUILD_PHASE_03 "Build 03-market-feed-book" ON)
+option(HFT_BUILD_PHASE_04 "Build 04-strategy-engine" ON)
 
 add_library(hft_strict_options INTERFACE)
 target_compile_options(hft_strict_options INTERFACE
@@ -46,4 +47,8 @@ endif()
 
 if(HFT_BUILD_PHASE_03)
     add_subdirectory(03-market-feed-book)
+endif()
+
+if(HFT_BUILD_PHASE_04)
+    add_subdirectory(04-strategy-engine)
 endif()
