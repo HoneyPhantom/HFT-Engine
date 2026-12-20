@@ -13,6 +13,7 @@ option(HFT_BUILD_PHASE_02 "Build 02-sim-exchange" ON)
 option(HFT_BUILD_PHASE_03 "Build 03-market-feed-book" ON)
 option(HFT_BUILD_PHASE_04 "Build 04-strategy-engine" ON)
 option(HFT_BUILD_PHASE_05 "Build 05-risk-engine" ON)
+option(HFT_BUILD_PHASE_06 "Build 06-oms-gateway" ON)
 
 add_library(hft_strict_options INTERFACE)
 target_compile_options(hft_strict_options INTERFACE
@@ -56,4 +57,8 @@ endif()
 
 if(HFT_BUILD_PHASE_05)
     add_subdirectory(05-risk-engine)
+endif()
+
+if(HFT_BUILD_PHASE_06)
+    add_subdirectory(06-oms-gateway)
 endif()
