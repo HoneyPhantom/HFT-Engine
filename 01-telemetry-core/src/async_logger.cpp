@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "hft/common/platform.hpp"
+#include "hft/common/thread_utils.hpp"
 #include "hft/telemetry/tsc_clock.hpp"
 
 namespace hft::telemetry {
@@ -25,12 +26,15 @@ const char* level_tag(LogLevel level) noexcept {
 
 }  // namespace
 
-AsyncLogger::AsyncLogger(std::FILE* output, LogLevel min_level, bool owns_file) noexcept
+AsyncLogger::AsyncLogger(std::FILE* output, LogLevel min_level, bool owns_file,
+                         int worker_core, bool pin_worker) noexcept
     : output_(output ? output : stdout),
-      owns_file_(owns_file && output != nullptr),
-      min_level_(min_level),
       start_cycles_(TscClock::now_cycles()),
-      ring_(std::make_unique<ZeroCopySPSC<LogEntry, kQueueCapacity>>()) {
+      ring_(std::make_unique<ZeroCopySPSC<LogEntry, kQueueCapacity>>()),
+      worker_core_(worker_core),
+      min_level_(min_level),
+      owns_file_(owns_file && output != nullptr),
+      pin_worker_(pin_worker) {
     (void)TscClock::instance();
 }
 
@@ -128,6 +132,10 @@ bool AsyncLogger::try_logf(LogLevel level, const char* fmt, ...) noexcept {
 }
 
 void AsyncLogger::worker_loop() noexcept {
+    if (pin_worker_) {
+        (void)common::pin_thread(
+            common::ThreadPinConfig{worker_core_, common::ThreadPath::kColdBackground, 0, 0});
+    }
     std::uint32_t idle_spins = 0;
     while (running_.load(std::memory_order_acquire)) {
         const std::size_t drained = drain_batch();

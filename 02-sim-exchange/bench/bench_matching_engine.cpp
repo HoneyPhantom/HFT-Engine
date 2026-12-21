@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "hft/common/thread_utils.hpp"
 #include "hft/exchange/matching_engine.hpp"
 #include "hft/telemetry/hdr_histogram.hpp"
 #include "hft/telemetry/tsc_clock.hpp"
@@ -20,6 +21,9 @@ void noop_md(void*, const MdMessage&) noexcept {}
 
 int main() {
     auto& clock = TscClock::instance();
+    configure_hot_thread(CoreTopology{}.hot_exchange_core,
+                         static_cast<std::uint32_t>(clock.ns_to_cycles(50'000)),
+                         static_cast<std::uint32_t>(clock.ns_to_cycles(100'000)));
     MatchingEngine engine;
     EventSink sink{nullptr, &noop_exec, &noop_md};
 

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "hft/common/thread_utils.hpp"
 #include "hft/feed/order_book.hpp"
 #include "hft/feed/udp_feed_listener.hpp"
 #include "hft/oms/oms_gateway.hpp"
@@ -16,8 +17,9 @@ struct AppConfig {
     strategy::StrategyConfig strategy_cfg{};
     risk::RiskConfig risk_cfg{};
     oms::OmsGatewayConfig oms_cfg{};
+    common::CoreTopology cores{};
     double starting_equity{100'000.0};
-    bool pin_threads{false};
+    bool pin_threads{true};
 };
 
 }  // namespace hft::app

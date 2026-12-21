@@ -145,8 +145,37 @@ bool TcpClient::poll_io_raw(int timeout_ms) noexcept {
         return false;
     }
 
+    const bool has_tx = (tx_offset_ < tx_buf_.size());
+    if (timeout_ms == 0 && !has_tx) {
+        bool peer_closed = false;
+        while (true) {
+            const std::size_t space = rx_buf_.size() - rx_len_;
+            if (space == 0) {
+                break;
+            }
+            const ssize_t n = ::recv(fd_, rx_buf_.data() + rx_len_, space, 0);
+            if (n > 0) {
+                rx_len_ += static_cast<std::size_t>(n);
+            } else if (n == 0) {
+                peer_closed = true;
+                break;
+            } else {
+                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+                    break;
+                }
+                disconnect();
+                return false;
+            }
+        }
+        if (peer_closed && rx_len_ == 0) {
+            disconnect();
+            return false;
+        }
+        return rx_len_ > 0;
+    }
+
     short events = POLLIN;
-    if (tx_offset_ < tx_buf_.size()) {
+    if (has_tx) {
         events = static_cast<short>(events | POLLOUT);
     }
 

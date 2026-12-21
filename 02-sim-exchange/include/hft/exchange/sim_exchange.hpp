@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "hft/common/protocol.hpp"
+#include "hft/common/thread_utils.hpp"
 #include "hft/exchange/matching_engine.hpp"
 #include "hft/exchange/tcp_server.hpp"
 #include "hft/exchange/udp_multicast_pub.hpp"
@@ -18,11 +19,13 @@ namespace hft::exchange {
 struct SimExchangeConfig {
     ExchangeConfig engine_cfg{};
     std::string bind_ip{"127.0.0.1"};
-    std::uint16_t order_port{9001};
-    std::uint16_t drop_copy_port{9002};
     FeedEndpoint feed_a{"239.255.0.1", 10001, "127.0.0.1", 1};
     FeedEndpoint feed_b{"239.255.0.2", 10002, "127.0.0.1", 1};
     telemetry::AsyncLogger* logger{nullptr};
+    int worker_core{common::CoreTopology{}.hot_exchange_core};
+    std::uint16_t order_port{9001};
+    std::uint16_t drop_copy_port{9002};
+    bool pin_worker{true};
 };
 
 class SimExchange {

@@ -39,7 +39,9 @@ public:
 
     explicit AsyncLogger(std::FILE* output = stdout,
                          LogLevel min_level = LogLevel::kInfo,
-                         bool owns_file = false) noexcept;
+                         bool owns_file = false,
+                         int worker_core = 4,
+                         bool pin_worker = true) noexcept;
     ~AsyncLogger();
 
     AsyncLogger(const AsyncLogger&) = delete;
@@ -58,6 +60,13 @@ public:
         min_level_.store(level, std::memory_order_relaxed);
     }
 
+    void set_worker_core(int core_id, bool enable_pin = true) noexcept {
+        worker_core_ = core_id;
+        pin_worker_ = enable_pin;
+    }
+
+    [[nodiscard]] int worker_core() const noexcept { return worker_core_; }
+
     [[nodiscard]] std::uint64_t logged_count() const noexcept {
         return logged_count_.load(std::memory_order_relaxed);
     }
@@ -72,16 +81,17 @@ private:
     void write_entry(const LogEntry& entry) noexcept;
 
     std::FILE* output_{stdout};
-    bool owns_file_{false};
-    std::atomic<LogLevel> min_level_{LogLevel::kInfo};
     std::uint64_t start_cycles_{0};
-    std::uint32_t next_seq_{0};
-
     std::unique_ptr<ZeroCopySPSC<LogEntry, kQueueCapacity>> ring_;
-    std::atomic<bool> running_{false};
     std::atomic<std::uint64_t> logged_count_{0};
     std::atomic<std::uint64_t> dropped_count_{0};
     std::thread worker_;
+    std::uint32_t next_seq_{0};
+    int worker_core_{4};
+    std::atomic<LogLevel> min_level_{LogLevel::kInfo};
+    std::atomic<bool> running_{false};
+    bool owns_file_{false};
+    bool pin_worker_{true};
 };
 
 }  // namespace hft::telemetry

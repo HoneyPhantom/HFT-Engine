@@ -5,6 +5,7 @@
 #include <thread>
 
 #include "hft/common/testing.hpp"
+#include "hft/common/thread_utils.hpp"
 #include "hft/common/types.hpp"
 
 using hft::common::Price;
@@ -99,6 +100,25 @@ HFT_TEST("zero_copy_spsc_concurrent_fifo_integrity") {
     HFT_CHECK(order_ok);
     HFT_CHECK(expected == kCount + 1);
     HFT_CHECK(ring->empty());
+}
+
+HFT_TEST("thread_pin_hot_and_cold_paths") {
+    HFT_CHECK(hft::common::hardware_core_count() >= 1);
+    const hft::common::CoreTopology topo{};
+    bool hot_ok = false;
+    bool cold_ok = false;
+    std::thread hot([&]() {
+        hot_ok = hft::common::pin_thread(
+            {topo.hot_feed_core, hft::common::ThreadPath::kHotInteractive, 0, 0});
+    });
+    std::thread cold([&]() {
+        cold_ok = hft::common::pin_thread(
+            {topo.cold_logger_core, hft::common::ThreadPath::kColdBackground, 0, 0});
+    });
+    hot.join();
+    cold.join();
+    HFT_CHECK(hot_ok);
+    HFT_CHECK(cold_ok);
 }
 
 HFT_TEST_MAIN()

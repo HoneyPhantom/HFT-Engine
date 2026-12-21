@@ -109,27 +109,44 @@ std::size_t TickToTradeNode::step_hot() noexcept {
 
 void TickToTradeNode::feed_loop() noexcept {
     if (cfg_.pin_threads) {
-        const auto& clock = telemetry::TscClock::instance();
-        common::configure_hot_thread(
-            0,
-            static_cast<std::uint32_t>(clock.ns_to_cycles(50'000)),
-            static_cast<std::uint32_t>(clock.ns_to_cycles(100'000)));
+        (void)common::pin_thread(
+            {cfg_.cores.hot_feed_core, common::ThreadPath::kHotRealtime, 0, 0});
     }
+    std::uint32_t idle_spins = 0;
     while (running_.load(std::memory_order_acquire)) {
-        (void)step_feed(1);
+        if (step_feed(0) > 0) {
+            idle_spins = 0;
+        } else if (++idle_spins >= 128) {
+            (void)step_feed(1);
+            idle_spins = 0;
+        } else {
+            common::cpu_relax();
+        }
     }
 }
 
 void TickToTradeNode::hot_loop() noexcept {
     if (cfg_.pin_threads) {
-        const auto& clock = telemetry::TscClock::instance();
-        common::configure_hot_thread(
-            1,
-            static_cast<std::uint32_t>(clock.ns_to_cycles(50'000)),
-            static_cast<std::uint32_t>(clock.ns_to_cycles(100'000)));
+        (void)common::pin_thread(
+            {cfg_.cores.hot_strategy_core, common::ThreadPath::kHotRealtime, 0, 0});
     }
+    oms::OmsCallbacks cb{this, &TickToTradeNode::on_oms_exec, &TickToTradeNode::on_oms_discrepancy};
+    std::uint32_t idle_spins = 0;
     while (running_.load(std::memory_order_acquire)) {
-        if (step_hot() == 0) {
+        std::size_t md_work = 0;
+        const IngressMdEvent* ev = nullptr;
+        while ((ev = md_ring_->peek_read_slot()) != nullptr) {
+            process_md_event(*ev);
+            md_ring_->commit_read();
+            ++md_work;
+        }
+        if (md_work > 0) {
+            idle_spins = 0;
+            (void)oms_.poll_once(0, &cb);
+        } else if (++idle_spins >= 256) {
+            idle_spins = 0;
+            (void)oms_.poll_once(0, &cb);
+        } else {
             common::cpu_relax();
         }
     }

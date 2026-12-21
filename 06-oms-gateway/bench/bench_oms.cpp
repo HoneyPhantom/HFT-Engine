@@ -16,7 +16,7 @@ using hft::telemetry::TscClock;
 
 int main() {
     auto& clock = TscClock::instance();
-    configure_hot_thread(-1,
+    configure_hot_thread(CoreTopology{}.hot_strategy_core,
                          static_cast<std::uint32_t>(clock.ns_to_cycles(50'000)),
                          static_cast<std::uint32_t>(clock.ns_to_cycles(100'000)));
 

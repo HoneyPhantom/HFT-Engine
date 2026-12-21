@@ -8,6 +8,7 @@
 #include <thread>
 
 #include "hft/app/tick_to_trade_node.hpp"
+#include "hft/common/thread_utils.hpp"
 #include "hft/exchange/sim_exchange.hpp"
 #include "hft/oms/oms_gateway.hpp"
 #include "hft/telemetry/async_logger.hpp"
@@ -20,12 +21,13 @@ void on_signal(int) {
     g_stop.store(true, std::memory_order_release);
 }
 
-int run_demo(int cycles) {
+int run_demo(int cycles, const hft::common::CoreTopology& cores, bool pin) {
     using namespace hft::common;
     using namespace hft::exchange;
     using namespace hft::app;
 
-    hft::telemetry::AsyncLogger logger(stdout, hft::telemetry::LogLevel::kWarn, false);
+    hft::telemetry::AsyncLogger logger(
+        stdout, hft::telemetry::LogLevel::kWarn, false, cores.cold_logger_core, pin);
     logger.start();
 
     hft::feed::UdpFeedListener prebind;
@@ -46,6 +48,8 @@ int run_demo(int cycles) {
     ecfg.drop_copy_port = 0;
     ecfg.feed_a = FeedEndpoint{"127.0.0.1", port_a, "127.0.0.1", 1};
     ecfg.feed_b = FeedEndpoint{"127.0.0.1", port_b, "127.0.0.1", 1};
+    ecfg.worker_core = cores.hot_exchange_core;
+    ecfg.pin_worker = pin;
     SimExchange exch(ecfg);
     if (!exch.init()) {
         return 1;
@@ -64,7 +68,8 @@ int run_demo(int cycles) {
     acfg.strategy_cfg.order_qty = 10;
     acfg.risk_cfg.max_orders_per_sec = 100'000;
     acfg.risk_cfg.max_abs_position = 10'000;
-    acfg.pin_threads = true;
+    acfg.cores = cores;
+    acfg.pin_threads = pin;
 
     TickToTradeNode trader(acfg, &logger);
     if (!trader.init(1000)) {
@@ -72,6 +77,10 @@ int run_demo(int cycles) {
         return 1;
     }
     trader.start();
+
+    if (pin) {
+        (void)pin_thread({cores.hot_maker_core, ThreadPath::kHotInteractive, 0, 0});
+    }
 
     hft::oms::OmsGatewayConfig mcfg;
     mcfg.order_port = exch.order_port();
@@ -122,9 +131,13 @@ int run_demo(int cycles) {
 
     std::printf(
         "=== HFT Integrated Demo Summary ===\n"
+        "Cores (pin=%s): feed=%d hot=%d exch=%d maker=%d cold_logger=%d\n"
         "MD accepted=%llu dupes=%llu | Book updates=%llu | Signals=%llu | Orders sent=%llu\n"
         "Risk approved=%llu rejected=%llu | Net pos=%lld daily_pnl=%.2f\n"
         "OMS matched=%llu discrepancies=%llu\n",
+        pin ? "on" : "off",
+        cores.hot_feed_core, cores.hot_strategy_core, cores.hot_exchange_core,
+        cores.hot_maker_core, cores.cold_logger_core,
         static_cast<unsigned long long>(trader.listener().arbitrator().stats().accepted),
         static_cast<unsigned long long>(trader.listener().arbitrator().stats().duplicates),
         static_cast<unsigned long long>(trader.book().update_count()),
@@ -169,17 +182,32 @@ int main(int argc, char** argv) {
             cfg.feed_cfg.feed_b_port = static_cast<std::uint16_t>(std::atoi(argv[++i]));
         } else if (std::strcmp(argv[i], "--duration-ms") == 0 && i + 1 < argc) {
             run_ms = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--feed-core") == 0 && i + 1 < argc) {
+            cfg.cores.hot_feed_core = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--hot-core") == 0 && i + 1 < argc) {
+            cfg.cores.hot_strategy_core = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--logger-core") == 0 && i + 1 < argc) {
+            cfg.cores.cold_logger_core = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--pin") == 0) {
             cfg.pin_threads = true;
+        } else if (std::strcmp(argv[i], "--no-pin") == 0) {
+            cfg.pin_threads = false;
         }
     }
 
     if (demo_mode) {
-        return run_demo(demo_cycles);
+        return run_demo(demo_cycles, cfg.cores, cfg.pin_threads);
     }
 
-    hft::telemetry::AsyncLogger logger(stdout, hft::telemetry::LogLevel::kInfo, false);
+    hft::telemetry::AsyncLogger logger(
+        stdout, hft::telemetry::LogLevel::kInfo, false,
+        cfg.cores.cold_logger_core, cfg.pin_threads);
     logger.start();
+
+    if (cfg.pin_threads) {
+        (void)hft::common::pin_thread(
+            {cfg.cores.cold_control_core, hft::common::ThreadPath::kColdBackground, 0, 0});
+    }
 
     hft::app::TickToTradeNode node(cfg, &logger);
     if (!node.init(2000)) {
@@ -190,6 +218,12 @@ int main(int argc, char** argv) {
 
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
+
+    std::printf("hft_trader started (pin=%s feed_core=%d hot_core=%d cold_logger_core=%d)\n",
+                cfg.pin_threads ? "on" : "off",
+                cfg.cores.hot_feed_core,
+                cfg.cores.hot_strategy_core,
+                cfg.cores.cold_logger_core);
 
     node.start();
     const auto deadline =

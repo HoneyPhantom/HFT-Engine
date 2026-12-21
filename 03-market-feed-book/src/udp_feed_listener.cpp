@@ -121,6 +121,12 @@ std::size_t UdpFeedListener::poll_once(int timeout_ms, PacketSink& sink) noexcep
         return 0;
     }
 
+    if (timeout_ms == 0) {
+        std::size_t accepted = drain_socket(sock_a_, FeedSource::kFeedA, sink);
+        accepted += drain_socket(sock_b_, FeedSource::kFeedB, sink);
+        return accepted;
+    }
+
     pollfd pfds[2]{
         {sock_a_, POLLIN, 0},
         {sock_b_, POLLIN, 0},

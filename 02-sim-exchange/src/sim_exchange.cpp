@@ -51,6 +51,10 @@ void SimExchange::start() noexcept {
         return;
     }
     worker_ = std::thread([this]() noexcept {
+        if (cfg_.pin_worker) {
+            (void)common::pin_thread(
+                {cfg_.worker_core, common::ThreadPath::kHotRealtime, 0, 0});
+        }
         while (running_.load(std::memory_order_acquire)) {
             poll_once(1);
         }

@@ -82,9 +82,9 @@ HFT_TEST("integrated_tick_to_trade_full_pipeline_e2e") {
     };
 
     // Balanced book -> Bid heavy skew -> trader buys Ask
-    (void)post_limit(Side::kBuy, 100.00, 100);
-    (void)post_limit(Side::kSell, 100.02, 100);
-    const OrderId skew_bid = post_limit(Side::kBuy, 100.00, 400);
+    (void)post_limit(Side::kBuy, 100.00, 500);
+    (void)post_limit(Side::kSell, 100.02, 500);
+    const OrderId skew_bid = post_limit(Side::kBuy, 100.00, 600);
 
     const auto d1 = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
     while (trader.orders_sent() < 1 && std::chrono::steady_clock::now() < d1) {
@@ -95,7 +95,7 @@ HFT_TEST("integrated_tick_to_trade_full_pipeline_e2e") {
 
     // Clear skew and trigger Ask-heavy skew -> trader sells Bid
     (void)maker.cancel_order(skew_bid);
-    (void)post_limit(Side::kSell, 100.02, 400);
+    const OrderId skew_ask = post_limit(Side::kSell, 100.02, 600);
 
     const auto d2 = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
     while (trader.risk().counters().fills_processed < 2 &&
@@ -103,6 +103,8 @@ HFT_TEST("integrated_tick_to_trade_full_pipeline_e2e") {
         (void)maker.poll_once(1);
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+
+    (void)maker.cancel_order(skew_ask);
 
     const auto d3 = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
     while ((trader.oms().reconciler().matched_count() < trader.orders_sent() * 2 ||
@@ -115,6 +117,7 @@ HFT_TEST("integrated_tick_to_trade_full_pipeline_e2e") {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
     trader.stop();
     maker.disconnect();
     exch.stop();
