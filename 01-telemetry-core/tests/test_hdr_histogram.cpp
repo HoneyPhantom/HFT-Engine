@@ -45,8 +45,18 @@ HFT_TEST("hdr_percentiles_and_clamping") {
     HFT_CHECK(s.p99 >= 100 && s.p99 <= 5'100);
     HFT_CHECK(s.p99_9 >= 4'900 && s.p99_9 <= 51'000);
     HFT_CHECK(s.p99_99 >= 49'000);
-    HFT_CHECK(s.p50 <= s.p90 && s.p90 <= s.p99 && s.p99 <= s.p99_9 &&
-              s.p99_9 <= s.p99_99 && s.p99_99 <= s.p99_999);
+    HFT_CHECK(s.min <= s.p50 && s.p50 <= s.p90 && s.p90 <= s.p99 && s.p99 <= s.p99_9 &&
+              s.p99_9 <= s.p99_99 && s.p99_99 <= s.p99_999 && s.p99_999 <= s.max);
+
+    HdrHistogram tail(1, 10'000'000, 3);
+    for (int i = 0; i < 2499; ++i) {
+        tail.record(3'333);
+    }
+    tail.record(91'875);
+    const auto ts = tail.summary();
+    HFT_CHECK(ts.min == 3'333);
+    HFT_CHECK(ts.max == 91'875);
+    HFT_CHECK(ts.min <= ts.p50 && ts.p99_99 <= ts.max && ts.p99_999 <= ts.max);
 }
 
 HFT_TEST("hdr_merge") {

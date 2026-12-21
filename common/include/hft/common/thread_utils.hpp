@@ -71,7 +71,9 @@ inline bool pin_thread(const ThreadPinConfig& cfg) noexcept {
 #if defined(__APPLE__)
     const qos_class_t qos = (cfg.path == ThreadPath::kColdBackground)
                                 ? QOS_CLASS_UTILITY
-                                : QOS_CLASS_USER_INTERACTIVE;
+                                : (cfg.path == ThreadPath::kHotInteractive
+                                       ? QOS_CLASS_USER_INITIATED
+                                       : QOS_CLASS_USER_INTERACTIVE);
     if (::pthread_set_qos_class_self_np(qos, 0) != 0) {
         ok = false;
     }

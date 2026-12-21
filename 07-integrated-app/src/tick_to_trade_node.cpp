@@ -132,6 +132,7 @@ void TickToTradeNode::hot_loop() noexcept {
     }
     oms::OmsCallbacks cb{this, &TickToTradeNode::on_oms_exec, &TickToTradeNode::on_oms_discrepancy};
     std::uint32_t idle_spins = 0;
+    std::uint32_t md_batches = 0;
     while (running_.load(std::memory_order_acquire)) {
         std::size_t md_work = 0;
         const IngressMdEvent* ev = nullptr;
@@ -142,9 +143,13 @@ void TickToTradeNode::hot_loop() noexcept {
         }
         if (md_work > 0) {
             idle_spins = 0;
-            (void)oms_.poll_once(0, &cb);
-        } else if (++idle_spins >= 256) {
+            if (++md_batches >= 16) {
+                md_batches = 0;
+                (void)oms_.poll_once(0, &cb);
+            }
+        } else if (++idle_spins >= 2048) {
             idle_spins = 0;
+            md_batches = 0;
             (void)oms_.poll_once(0, &cb);
         } else {
             common::cpu_relax();

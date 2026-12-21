@@ -154,7 +154,8 @@ std::uint64_t HdrHistogram::value_at_percentile(double percentile) const noexcep
             running += c;
             if (running >= count_at_pct) {
                 const std::uint64_t val = value_from_index(bucket, sub);
-                return clamped_pct == 0.0 ? val : highest_equivalent_value(val);
+                const std::uint64_t eq = (clamped_pct == 0.0) ? val : highest_equivalent_value(val);
+                return std::clamp(eq, min_value_, max_value_);
             }
         }
     }
