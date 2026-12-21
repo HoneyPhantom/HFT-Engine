@@ -14,6 +14,7 @@ option(HFT_BUILD_PHASE_03 "Build 03-market-feed-book" ON)
 option(HFT_BUILD_PHASE_04 "Build 04-strategy-engine" ON)
 option(HFT_BUILD_PHASE_05 "Build 05-risk-engine" ON)
 option(HFT_BUILD_PHASE_06 "Build 06-oms-gateway" ON)
+option(HFT_BUILD_PHASE_07 "Build 07-integrated-app" ON)
 
 add_library(hft_strict_options INTERFACE)
 target_compile_options(hft_strict_options INTERFACE
@@ -61,4 +62,8 @@ endif()
 
 if(HFT_BUILD_PHASE_06)
     add_subdirectory(06-oms-gateway)
+endif()
+
+if(HFT_BUILD_PHASE_07)
+    add_subdirectory(07-integrated-app)
 endif()

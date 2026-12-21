@@ -135,6 +135,7 @@ HFT_TEST("oms_gateway_live_sim_exchange_disconnect_rejects_and_discrepancy") {
     HFT_CHECK(!taker.is_order_connected());
     HFT_REQUIRE(taker.connect(1000));
     HFT_CHECK(taker.is_order_connected());
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
 
     OrderId t_id2 = 0;
     HFT_REQUIRE(taker.submit_order(make_intent(Side::kBuy, 100.50, 60), t_id2));
