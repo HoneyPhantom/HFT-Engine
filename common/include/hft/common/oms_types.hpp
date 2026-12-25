@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <string_view>
 #include <type_traits>
 
 #include "hft/common/protocol.hpp"
@@ -23,20 +22,6 @@ enum class OrderState : std::uint8_t {
 [[nodiscard]] constexpr bool is_terminal_order_state(OrderState s) noexcept {
     return s == OrderState::kFilled || s == OrderState::kCanceled ||
            s == OrderState::kRejected;
-}
-
-[[nodiscard]] constexpr std::string_view to_string(OrderState s) noexcept {
-    switch (s) {
-        case OrderState::kPendingNew:      return "PendingNew";
-        case OrderState::kOpen:            return "Open";
-        case OrderState::kPartiallyFilled: return "PartiallyFilled";
-        case OrderState::kPendingCancel:   return "PendingCancel";
-        case OrderState::kPendingReplace:  return "PendingReplace";
-        case OrderState::kFilled:          return "Filled";
-        case OrderState::kCanceled:        return "Canceled";
-        case OrderState::kRejected:        return "Rejected";
-    }
-    return "Unknown";
 }
 
 struct alignas(64) OrderRecord {

@@ -23,7 +23,7 @@ Lock-free IPC, cycle-accurate timing, pre-faulted percentile histograms, and non
    - Compile-time checks validate power-of-2 capacity, nothrow move/default constructibility, and lock-free `std::atomic<std::size_t>`.
 2. **Cache-Line Awareness (`kCacheLineSize`)**:
    - Automatically aligns shared atomic cursors and hot slots to `128B` on Apple Silicon/ARM64 (`64B` on x86_64) via `HFT_ALIGN_CACHELINE`.
-3. **Compile-Time C++23 Hot-Path Invariants (`HFT_INVARIANT` / `HFT_ASSUME`)**:
+3. **Compile-Time C++23 Hot-Path Invariants (`HFT_INVARIANT`)**:
    - Hot queue commit paths emit C++23 `[[assume(...)]]` hints in release builds while checking preconditions deterministically in debug builds.
 4. **Pre-Faulted `HdrHistogram` & Percentile Clamping Fix**:
    - Constructor touches bucket storage every 512 entries so page faults never occur during live recording.

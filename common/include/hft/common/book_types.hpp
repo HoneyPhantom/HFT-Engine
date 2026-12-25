@@ -66,19 +66,6 @@ struct alignas(64) BookSnapshot {
                            static_cast<double>(aq) * static_cast<double>(bids[0].price_ticks);
         return (num / static_cast<double>(denom)) / static_cast<double>(kPriceScale);
     }
-
-    [[nodiscard]] double top_imbalance() const noexcept {
-        if (!has_bbo()) {
-            return 0.0;
-        }
-        const std::int64_t bq = bids[0].qty;
-        const std::int64_t aq = asks[0].qty;
-        const std::int64_t denom = bq + aq;
-        if (denom <= 0) {
-            return 0.0;
-        }
-        return static_cast<double>(bq - aq) / static_cast<double>(denom);
-    }
 };
 
 static_assert(std::is_trivially_copyable_v<BookSnapshot<5>>);

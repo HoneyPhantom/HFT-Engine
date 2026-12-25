@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <string_view>
 #include <type_traits>
 
 #include "hft/common/types.hpp"
@@ -66,35 +65,5 @@ struct alignas(64) PortfolioState {
 
 static_assert(sizeof(PortfolioState) == 64 && alignof(PortfolioState) == 64);
 static_assert(std::is_trivially_copyable_v<PortfolioState>);
-
-[[nodiscard]] constexpr std::string_view to_string(RiskStatus status) noexcept {
-    switch (status) {
-        case RiskStatus::kApproved: return "Approved";
-        case RiskStatus::kClamped:  return "Clamped";
-        case RiskStatus::kRejected: return "Rejected";
-    }
-    return "Unknown";
-}
-
-[[nodiscard]] constexpr std::string_view to_string(RiskRejectReason reason) noexcept {
-    switch (reason) {
-        case RiskRejectReason::kNone:                 return "None";
-        case RiskRejectReason::kKillSwitchActive:     return "KillSwitchActive";
-        case RiskRejectReason::kCircuitBreakerTripped: return "CircuitBreakerTripped";
-        case RiskRejectReason::kInvalidQty:           return "InvalidQty";
-        case RiskRejectReason::kInvalidPrice:         return "InvalidPrice";
-        case RiskRejectReason::kMissingMarketRef:     return "MissingMarketRef";
-        case RiskRejectReason::kStaleMarketData:      return "StaleMarketData";
-        case RiskRejectReason::kPriceCollarBreach:    return "PriceCollarBreach";
-        case RiskRejectReason::kMaxOrderQty:          return "MaxOrderQty";
-        case RiskRejectReason::kMaxOrderNotional:     return "MaxOrderNotional";
-        case RiskRejectReason::kMaxPositionBreach:    return "MaxPositionBreach";
-        case RiskRejectReason::kMaxGrossExposure:     return "MaxGrossExposure";
-        case RiskRejectReason::kRateLimitExceeded:    return "RateLimitExceeded";
-        case RiskRejectReason::kDailyLossBreach:      return "DailyLossBreach";
-        case RiskRejectReason::kMaxDrawdownBreach:    return "MaxDrawdownBreach";
-    }
-    return "Unknown";
-}
 
 }  // namespace hft::common

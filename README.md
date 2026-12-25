@@ -81,7 +81,7 @@ All individual phase benchmarks run zero-allocation hot paths under CTest/Releas
 
 ### 1. C++20/C++23 Fixed-Point & Compile-Time Hot-Path Invariants
 - Fixed-point `Price` (`10,000` scale = `0.0001` ticks) and `Qty` structs in [`common/types.hpp`](common/include/hft/common/types.hpp) use C++20-conformant defaulted comparison operators taking `const&` (`operator==`, `operator<=>`), verified `trivially_copyable`, `8B`-aligned PODs.
-- Added C++23 `[[assume(expr)]]` hot-path hints via `HFT_ASSUME` / `HFT_INVARIANT` and `std::unreachable()` (`HFT_UNREACHABLE`) in [`common/platform.hpp`](common/include/hft/common/platform.hpp): zero runtime overhead under `NDEBUG` while aborting cleanly with exact file/line diagnostics in Debug/RelWithDebInfo builds.
+- Added C++23 `[[assume(expr)]]` hot-path hints via `HFT_INVARIANT` and `std::unreachable()` (`HFT_UNREACHABLE`) in [`common/platform.hpp`](common/include/hft/common/platform.hpp): zero runtime overhead under `NDEBUG` while aborting cleanly with exact file/line diagnostics in Debug/RelWithDebInfo builds.
 
 ### 2. Lock-Free `ZeroCopySPSC` Ring Buffer & Cache-Line Separation
 - Replaced generic queue usage across [`AsyncLogger`](01-telemetry-core/include/hft/telemetry/async_logger.hpp) and [`TickToTradeNode`](07-integrated-app/include/hft/app/tick_to_trade_node.hpp) with [`ZeroCopySPSC`](01-telemetry-core/include/hft/telemetry/zero_copy_spsc.hpp):

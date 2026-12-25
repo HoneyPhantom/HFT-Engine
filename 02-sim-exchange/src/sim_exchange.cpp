@@ -95,7 +95,6 @@ void SimExchange::handle_order_bytes(void* ctx, int conn_fd,
     const common::TimestampNs ts_ns = telemetry::TscClock::instance().now_ns();
     EventSink sink{self, &SimExchange::handle_exec_report, &SimExchange::handle_md_message};
     self->engine_.process_message(msg, ts_ns, sink);
-    self->messages_processed_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void SimExchange::handle_order_disconnect(void* ctx, int conn_fd) noexcept {

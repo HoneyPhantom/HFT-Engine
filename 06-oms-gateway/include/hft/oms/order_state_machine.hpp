@@ -47,10 +47,7 @@ public:
                                   common::OrderRecord& out) const noexcept;
 
     [[nodiscard]] const common::OpenExposure& exposure() const noexcept { return exposure_; }
-    [[nodiscard]] std::uint64_t orders_submitted() const noexcept { return orders_submitted_; }
-    [[nodiscard]] std::uint64_t reports_applied() const noexcept { return reports_applied_; }
     [[nodiscard]] std::uint64_t out_of_order_fills() const noexcept { return out_of_order_fills_; }
-    [[nodiscard]] std::uint64_t unknown_reports() const noexcept { return unknown_reports_; }
 
 private:
     struct alignas(64) InternalOrder {
@@ -73,10 +70,7 @@ private:
     common::FlatIndexMap<common::OrderId, OrderIdHasher> order_map_;
     std::array<common::OrderId, kTerminalHistory> terminal_ring_{};
     common::OpenExposure exposure_{};
-    std::uint64_t orders_submitted_{0};
-    std::uint64_t reports_applied_{0};
     std::uint64_t out_of_order_fills_{0};
-    std::uint64_t unknown_reports_{0};
     std::size_t terminal_cursor_{0};
     std::size_t terminal_count_{0};
 };

@@ -31,10 +31,6 @@ inline void cpu_relax() noexcept {
 #endif
 }
 
-inline void compiler_barrier() noexcept {
-    asm volatile("" ::: "memory");
-}
-
 }  // namespace hft::common
 
 #define HFT_ALIGN_CACHELINE alignas(::hft::common::kCacheLineSize)
@@ -42,10 +38,8 @@ inline void compiler_barrier() noexcept {
 #define HFT_UNREACHABLE() ::std::unreachable()
 
 #if defined(NDEBUG)
-#define HFT_ASSUME(expr) [[assume(expr)]]
 #define HFT_INVARIANT(expr) [[assume(expr)]]
 #else
-#define HFT_ASSUME(expr) [[assume(expr)]]
 #define HFT_INVARIANT(expr)                                                      \
     do {                                                                         \
         if (!(expr)) [[unlikely]] {                                              \

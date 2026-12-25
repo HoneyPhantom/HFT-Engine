@@ -227,7 +227,6 @@ public:
 
     [[nodiscard]] std::size_t size() const noexcept { return size_; }
     [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }
-    [[nodiscard]] std::size_t deleted_count() const noexcept { return deleted_count_; }
 
 private:
     [[nodiscard]] static HFT_FORCEINLINE std::uint8_t make_h2(std::size_t h) noexcept {

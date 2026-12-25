@@ -25,8 +25,6 @@ UdpFeedListener::~UdpFeedListener() {
 bool UdpFeedListener::init(const FeedListenerConfig& cfg) noexcept {
     close();
     arbitrator_.reset(cfg.initial_expected_seq);
-    bad_packets_ = 0;
-    ring_dropped_ = 0;
 
     if (!open_socket(cfg.feed_a_ip, cfg.feed_a_port, cfg.iface_ip,
                      cfg.rcvbuf_bytes, sock_a_, bound_port_a_)) {
@@ -171,7 +169,7 @@ std::size_t UdpFeedListener::drain_socket(int fd, FeedSource src, PacketSink& si
                     }
                 }
             },
-            &bad_packets_);
+            nullptr);
     }
 
     return accepted;

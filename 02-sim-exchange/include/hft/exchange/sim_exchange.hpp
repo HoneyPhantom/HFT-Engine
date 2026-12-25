@@ -48,9 +48,6 @@ public:
     [[nodiscard]] MatchingEngine& engine() noexcept { return engine_; }
     [[nodiscard]] const MatchingEngine& engine() const noexcept { return engine_; }
     [[nodiscard]] UdpMulticastPublisher& publisher() noexcept { return md_pub_; }
-    [[nodiscard]] std::uint64_t messages_processed() const noexcept {
-        return messages_processed_.load(std::memory_order_relaxed);
-    }
 
 private:
     static void handle_order_bytes(void* ctx, int conn_fd,
@@ -73,7 +70,6 @@ private:
 
     std::vector<std::pair<std::uint32_t, int>> client_fds_;
     std::atomic<bool> running_{false};
-    std::atomic<std::uint64_t> messages_processed_{0};
     std::thread worker_;
 };
 

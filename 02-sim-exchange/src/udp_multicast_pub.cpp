@@ -106,20 +106,7 @@ bool UdpMulticastPublisher::publish_single(int feed_index, const common::MdMessa
     const ssize_t sent = ::sendto(fd, &msg, sizeof(msg), 0,
                                   reinterpret_cast<const sockaddr*>(&addr),
                                   sizeof(addr));
-    if (sent == static_cast<ssize_t>(sizeof(msg))) {
-        if (feed_index == 0) {
-            ++sent_a_;
-        } else {
-            ++sent_b_;
-        }
-        return true;
-    }
-    if (feed_index == 0) {
-        ++errors_a_;
-    } else {
-        ++errors_b_;
-    }
-    return false;
+    return sent == static_cast<ssize_t>(sizeof(msg));
 }
 
 }  // namespace hft::exchange

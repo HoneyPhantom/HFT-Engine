@@ -54,15 +54,6 @@ struct ThreadPinConfig {
 #endif
 }
 
-[[nodiscard]] inline const char* thread_path_name(ThreadPath path) noexcept {
-    switch (path) {
-        case ThreadPath::kHotRealtime:    return "hot_realtime";
-        case ThreadPath::kHotInteractive: return "hot_interactive";
-        case ThreadPath::kColdBackground: return "cold_background";
-    }
-    return "unknown";
-}
-
 inline bool pin_thread(const ThreadPinConfig& cfg) noexcept {
     bool ok = true;
     const int ncpu = hardware_core_count();

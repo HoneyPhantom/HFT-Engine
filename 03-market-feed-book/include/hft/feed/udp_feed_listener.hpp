@@ -44,22 +44,16 @@ public:
     template <std::size_t Capacity>
     std::size_t poll_to_ring(int timeout_ms,
                              telemetry::ZeroCopySPSC<common::MdMessage, Capacity>& ring) noexcept {
-        struct RingCtx {
-            telemetry::ZeroCopySPSC<common::MdMessage, Capacity>* r;
-            std::uint64_t* dropped;
-        } rctx{&ring, &ring_dropped_};
-
         PacketSink sink{
-            &rctx,
+            &ring,
             [](void* ctx, const common::MdMessage& msg, FeedSource, ArbitrateOutcome) noexcept {
-                auto* rc = static_cast<RingCtx*>(ctx);
-                common::MdMessage* slot = rc->r->get_write_slot();
+                auto* r = static_cast<telemetry::ZeroCopySPSC<common::MdMessage, Capacity>*>(ctx);
+                common::MdMessage* slot = r->get_write_slot();
                 if (slot == nullptr) [[unlikely]] {
-                    ++(*rc->dropped);
                     return;
                 }
                 *slot = msg;
-                rc->r->commit_write();
+                r->commit_write();
             }};
         return poll_once(timeout_ms, sink);
     }
@@ -67,8 +61,6 @@ public:
     [[nodiscard]] std::uint16_t bound_port_a() const noexcept { return bound_port_a_; }
     [[nodiscard]] std::uint16_t bound_port_b() const noexcept { return bound_port_b_; }
     [[nodiscard]] const FeedArbitrator& arbitrator() const noexcept { return arbitrator_; }
-    [[nodiscard]] std::uint64_t bad_packets() const noexcept { return bad_packets_; }
-    [[nodiscard]] std::uint64_t ring_dropped() const noexcept { return ring_dropped_; }
 
 private:
     bool open_socket(const std::string& ip, std::uint16_t port,
@@ -77,8 +69,6 @@ private:
     std::size_t drain_socket(int fd, FeedSource src, PacketSink& sink) noexcept;
 
     FeedArbitrator arbitrator_;
-    std::uint64_t bad_packets_{0};
-    std::uint64_t ring_dropped_{0};
     int sock_a_{-1};
     int sock_b_{-1};
     std::uint16_t bound_port_a_{0};

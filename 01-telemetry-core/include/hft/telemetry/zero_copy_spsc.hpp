@@ -54,15 +54,6 @@ public:
         return &buffer_[read & kMask];
     }
 
-    [[nodiscard]] HFT_FORCEINLINE const T* peek_read_slot() const noexcept {
-        return const_cast<ZeroCopySPSC*>(this)->peek_read_slot();
-    }
-
-    [[nodiscard]] HFT_FORCEINLINE const T* peek_next_read_slot() const noexcept {
-        const std::size_t read = read_idx_.load(std::memory_order_relaxed);
-        return &buffer_[(read + 1) & kMask];
-    }
-
     HFT_FORCEINLINE void commit_read() noexcept {
         const std::size_t read = read_idx_.load(std::memory_order_relaxed);
         HFT_INVARIANT(read < cached_write_idx_);

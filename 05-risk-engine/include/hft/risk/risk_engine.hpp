@@ -81,7 +81,6 @@ public:
     [[nodiscard]] const common::PortfolioState& portfolio() const noexcept { return portfolio_; }
     [[nodiscard]] const BreakerState& breaker() const noexcept { return breaker_; }
     [[nodiscard]] const RiskCounters& counters() const noexcept { return counters_; }
-    [[nodiscard]] bool is_kill_switch_active() const noexcept { return breaker_.kill_switch_active; }
     [[nodiscard]] bool is_circuit_breaker_tripped() const noexcept {
         return breaker_.circuit_breaker_tripped;
     }

@@ -29,7 +29,6 @@ TcpClient::~TcpClient() {
 }
 
 bool TcpClient::connect(const std::string& host, std::uint16_t port, int timeout_ms) noexcept {
-    const bool was_connected_before = (last_port_ != 0);
     disconnect();
 
     const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -83,10 +82,6 @@ bool TcpClient::connect(const std::string& host, std::uint16_t port, int timeout
     rx_len_ = 0;
     tx_offset_ = 0;
     fd_ = fd;
-    if (was_connected_before) {
-        ++reconnect_count_;
-    }
-    last_port_ = port;
     return true;
 }
 

@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <string_view>
 
 #include "hft/common/order_pool.hpp"
 #include "hft/common/platform.hpp"
@@ -17,17 +16,6 @@ enum class DiscrepancyType : std::uint8_t {
     kDuplicatePrimary = 4,
     kDuplicateDropCopy = 5,
 };
-
-[[nodiscard]] constexpr std::string_view to_string(DiscrepancyType t) noexcept {
-    switch (t) {
-        case DiscrepancyType::kFieldMismatch:     return "FieldMismatch";
-        case DiscrepancyType::kMissingDropCopy:   return "MissingDropCopy";
-        case DiscrepancyType::kMissingPrimary:    return "MissingPrimary";
-        case DiscrepancyType::kDuplicatePrimary:  return "DuplicatePrimary";
-        case DiscrepancyType::kDuplicateDropCopy: return "DuplicateDropCopy";
-    }
-    return "Unknown";
-}
 
 struct alignas(32) Discrepancy {
     std::uint64_t exec_id{0};

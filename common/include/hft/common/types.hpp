@@ -6,18 +6,6 @@
 
 namespace hft::common {
 
-enum class Status : std::uint8_t {
-    kOk = 0,
-    kFull,
-    kEmpty,
-    kInvalidArg,
-    kNotReady,
-    kBusy,
-    kDisconnected,
-    kRiskRejected,
-    kHalted,
-};
-
 enum class Side : std::uint8_t {
     kBuy = 0,
     kSell = 1,

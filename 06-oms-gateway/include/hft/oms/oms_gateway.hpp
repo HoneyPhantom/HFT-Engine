@@ -50,9 +50,6 @@ public:
     std::size_t poll_once(int timeout_ms = 0, OmsCallbacks* callbacks = nullptr) noexcept;
 
     [[nodiscard]] bool is_order_connected() const noexcept { return order_client_.is_connected(); }
-    [[nodiscard]] bool is_drop_copy_connected() const noexcept {
-        return dc_client_.is_connected();
-    }
 
     [[nodiscard]] const OrderStateMachine& state_machine() const noexcept { return sm_; }
     [[nodiscard]] OrderStateMachine& state_machine() noexcept { return sm_; }

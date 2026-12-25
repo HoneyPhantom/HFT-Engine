@@ -56,17 +56,6 @@ public:
     [[gnu::format(printf, 3, 4)]]
     bool try_logf(LogLevel level, const char* fmt, ...) noexcept;
 
-    void set_min_level(LogLevel level) noexcept {
-        min_level_.store(level, std::memory_order_relaxed);
-    }
-
-    void set_worker_core(int core_id, bool enable_pin = true) noexcept {
-        worker_core_ = core_id;
-        pin_worker_ = enable_pin;
-    }
-
-    [[nodiscard]] int worker_core() const noexcept { return worker_core_; }
-
     [[nodiscard]] std::uint64_t logged_count() const noexcept {
         return logged_count_.load(std::memory_order_relaxed);
     }

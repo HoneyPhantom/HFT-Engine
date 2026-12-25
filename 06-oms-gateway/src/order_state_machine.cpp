@@ -27,10 +27,7 @@ void OrderStateMachine::reset() noexcept {
     const auto sym = exposure_.symbol_id;
     exposure_ = common::OpenExposure{};
     exposure_.symbol_id = sym;
-    orders_submitted_ = 0;
-    reports_applied_ = 0;
     out_of_order_fills_ = 0;
-    unknown_reports_ = 0;
     terminal_cursor_ = 0;
     terminal_count_ = 0;
 }
@@ -97,7 +94,6 @@ bool OrderStateMachine::submit_new(common::OrderId cl_order_id,
 
     adjust_exposure(intent.side, intent.qty.raw);
     ++exposure_.active_order_count;
-    ++orders_submitted_;
     return true;
 }
 
@@ -152,7 +148,6 @@ bool OrderStateMachine::request_replace(common::OrderId orig_cl_order_id,
 bool OrderStateMachine::on_exec_report(const common::ExecReport& rep) noexcept {
     const std::uint32_t node_idx = order_map_.find(rep.cl_order_id);
     if (node_idx == common::kNullIdx) [[unlikely]] {
-        ++unknown_reports_;
         return false;
     }
 
@@ -293,7 +288,6 @@ bool OrderStateMachine::on_exec_report(const common::ExecReport& rep) noexcept {
         HFT_INVARIANT(exposure_.active_order_count > 0);
         --exposure_.active_order_count;
     }
-    ++reports_applied_;
     return true;
 }
 

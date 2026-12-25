@@ -41,10 +41,6 @@ public:
     }
 
     [[nodiscard]] bool is_connected() const noexcept { return fd_ >= 0; }
-    [[nodiscard]] std::size_t tx_pending_bytes() const noexcept {
-        return tx_buf_.size() - tx_offset_;
-    }
-    [[nodiscard]] std::uint64_t reconnect_count() const noexcept { return reconnect_count_; }
 
 private:
     bool poll_io_raw(int timeout_ms) noexcept;
@@ -55,8 +51,6 @@ private:
     std::vector<std::uint8_t> tx_buf_;
     std::size_t rx_len_{0};
     std::size_t tx_offset_{0};
-    std::uint64_t reconnect_count_{0};
-    std::uint16_t last_port_{0};
     int fd_{-1};
 };
 

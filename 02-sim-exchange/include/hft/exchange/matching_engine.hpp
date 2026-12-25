@@ -87,8 +87,6 @@ public:
     [[nodiscard]] bool best_ask(common::Price& price, common::Qty& qty) const noexcept;
     [[nodiscard]] std::size_t active_order_count() const noexcept { return pool_.active_count(); }
     [[nodiscard]] const ExchangeConfig& config() const noexcept { return cfg_; }
-    [[nodiscard]] std::uint64_t exec_count() const noexcept { return next_exec_id_ - 1; }
-    [[nodiscard]] std::uint64_t md_seq() const noexcept { return next_md_seq_ - 1; }
 
 private:
     void handle_new_order(const common::ClientOrderMsg& msg,

@@ -31,7 +31,6 @@ public:
     void broadcast(const void* data, std::size_t len) noexcept;
 
     [[nodiscard]] std::uint16_t bound_port() const noexcept { return bound_port_; }
-    [[nodiscard]] std::size_t client_count() const noexcept { return conns_.size(); }
 
 private:
     struct Connection {
