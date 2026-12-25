@@ -142,6 +142,20 @@ void BinaryTcpServer::close_connection(std::size_t idx, MessageHandler& handler)
     conns_.pop_back();
 }
 
+void BinaryTcpServer::poll_output_only(MessageHandler& handler) noexcept {
+    if (listen_fd_ < 0) {
+        return;
+    }
+    accept_pending();
+    for (std::size_t i = conns_.size(); i-- > 0;) {
+        if (conns_[i].tx_offset < conns_[i].tx_buf.size()) {
+            if (!flush_tx(conns_[i])) {
+                close_connection(i, handler);
+            }
+        }
+    }
+}
+
 void BinaryTcpServer::poll_io(int timeout_ms,
                               std::size_t frame_size,
                               MessageHandler& handler) noexcept {
@@ -149,32 +163,32 @@ void BinaryTcpServer::poll_io(int timeout_ms,
         return;
     }
 
-    std::vector<pollfd> pfds;
-    pfds.reserve(1 + conns_.size());
-    pfds.push_back(pollfd{listen_fd_, POLLIN, 0});
+    pfds_.clear();
+    pfds_.reserve(1 + conns_.size());
+    pfds_.push_back(pollfd{listen_fd_, POLLIN, 0});
     for (const auto& c : conns_) {
         short events = POLLIN;
         if (c.tx_offset < c.tx_buf.size()) {
             events = static_cast<short>(events | POLLOUT);
         }
-        pfds.push_back(pollfd{c.fd, events, 0});
+        pfds_.push_back(pollfd{c.fd, events, 0});
     }
 
-    const int rc = ::poll(pfds.data(), static_cast<nfds_t>(pfds.size()), timeout_ms);
+    const int rc = ::poll(pfds_.data(), static_cast<nfds_t>(pfds_.size()), timeout_ms);
     if (rc < 0) {
         return;
     }
 
-    if ((pfds[0].revents & POLLIN) != 0) {
+    if ((pfds_[0].revents & POLLIN) != 0) {
         accept_pending();
     }
 
-    for (std::size_t i = pfds.size() - 1; i >= 1; --i) {
+    for (std::size_t i = pfds_.size() - 1; i >= 1; --i) {
         const std::size_t conn_idx = i - 1;
         if (conn_idx >= conns_.size()) {
             continue;
         }
-        const short rev = pfds[i].revents;
+        const short rev = pfds_[i].revents;
         if ((rev & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
             close_connection(conn_idx, handler);
             continue;

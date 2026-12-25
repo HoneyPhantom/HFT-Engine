@@ -21,7 +21,8 @@ void on_signal(int) {
     g_stop.store(true, std::memory_order_release);
 }
 
-int run_demo(int cycles, const hft::common::CoreTopology& cores, bool pin) {
+int run_demo(int cycles, int sleep_us, const hft::common::CoreTopology& cores,
+             bool pin, bool single_thread) {
     using namespace hft::common;
     using namespace hft::exchange;
     using namespace hft::app;
@@ -70,6 +71,7 @@ int run_demo(int cycles, const hft::common::CoreTopology& cores, bool pin) {
     acfg.risk_cfg.max_abs_position = 10'000;
     acfg.cores = cores;
     acfg.pin_threads = pin;
+    acfg.single_thread = single_thread;
 
     TickToTradeNode trader(acfg, &logger);
     if (!trader.init(1000)) {
@@ -113,12 +115,16 @@ int run_demo(int cycles, const hft::common::CoreTopology& cores, bool pin) {
         const auto a_id = send_maker(Side::kSell, 100.02, 50);
         const auto skew_id = send_maker((c & 1) == 0 ? Side::kBuy : Side::kSell,
                                         (c & 1) == 0 ? 100.00 : 100.02, 300);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (sleep_us > 0) {
+            std::this_thread::sleep_for(std::chrono::microseconds(sleep_us));
+        }
         (void)maker.poll_once(0);
         (void)maker.cancel_order(skew_id);
         (void)maker.cancel_order(b_id);
         (void)maker.cancel_order(a_id);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (sleep_us > 0) {
+            std::this_thread::sleep_for(std::chrono::microseconds(sleep_us));
+        }
         (void)maker.poll_once(0);
     }
 
@@ -131,11 +137,12 @@ int run_demo(int cycles, const hft::common::CoreTopology& cores, bool pin) {
 
     std::printf(
         "=== HFT Integrated Demo Summary ===\n"
-        "Cores (pin=%s): feed=%d hot=%d exch=%d maker=%d cold_logger=%d\n"
+        "Cores (pin=%s mode=%s): feed=%d hot=%d exch=%d maker=%d cold_logger=%d\n"
         "MD accepted=%llu dupes=%llu | Book updates=%llu | Signals=%llu | Orders sent=%llu\n"
         "Risk approved=%llu rejected=%llu | Net pos=%lld daily_pnl=%.2f\n"
         "OMS matched=%llu discrepancies=%llu\n",
         pin ? "on" : "off",
+        single_thread ? "single" : "dual",
         cores.hot_feed_core, cores.hot_strategy_core, cores.hot_exchange_core,
         cores.hot_maker_core, cores.cold_logger_core,
         static_cast<unsigned long long>(trader.listener().arbitrator().stats().accepted),
@@ -159,6 +166,7 @@ int main(int argc, char** argv) {
     hft::app::AppConfig cfg;
     bool demo_mode = false;
     int demo_cycles = 200;
+    int demo_sleep_us = 1000;
     int run_ms = 5000;
 
     for (int i = 1; i < argc; ++i) {
@@ -166,6 +174,8 @@ int main(int argc, char** argv) {
             demo_mode = true;
         } else if (std::strcmp(argv[i], "--cycles") == 0 && i + 1 < argc) {
             demo_cycles = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--sleep-us") == 0 && i + 1 < argc) {
+            demo_sleep_us = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--host") == 0 && i + 1 < argc) {
             cfg.oms_cfg.host = argv[++i];
         } else if (std::strcmp(argv[i], "--order-port") == 0 && i + 1 < argc) {
@@ -192,11 +202,15 @@ int main(int argc, char** argv) {
             cfg.pin_threads = true;
         } else if (std::strcmp(argv[i], "--no-pin") == 0) {
             cfg.pin_threads = false;
+        } else if (std::strcmp(argv[i], "--single-thread") == 0) {
+            cfg.single_thread = true;
+        } else if (std::strcmp(argv[i], "--dual-thread") == 0) {
+            cfg.single_thread = false;
         }
     }
 
     if (demo_mode) {
-        return run_demo(demo_cycles, cfg.cores, cfg.pin_threads);
+        return run_demo(demo_cycles, demo_sleep_us, cfg.cores, cfg.pin_threads, cfg.single_thread);
     }
 
     hft::telemetry::AsyncLogger logger(
@@ -219,8 +233,9 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
 
-    std::printf("hft_trader started (pin=%s feed_core=%d hot_core=%d cold_logger_core=%d)\n",
+    std::printf("hft_trader started (pin=%s mode=%s feed_core=%d hot_core=%d cold_logger_core=%d)\n",
                 cfg.pin_threads ? "on" : "off",
+                cfg.single_thread ? "single" : "dual",
                 cfg.cores.hot_feed_core,
                 cfg.cores.hot_strategy_core,
                 cfg.cores.cold_logger_core);

@@ -60,6 +60,26 @@ public:
         read_idx_.store(read + 1, std::memory_order_release);
     }
 
+    template <typename Fn>
+    HFT_FORCEINLINE std::size_t consume_batch(Fn&& fn, std::size_t max_batch = Capacity) noexcept {
+        HFT_INVARIANT(max_batch >= 1);
+        const std::size_t read = read_idx_.load(std::memory_order_relaxed);
+        std::size_t avail = cached_write_idx_ - read;
+        if (avail == 0) {
+            cached_write_idx_ = write_idx_.load(std::memory_order_acquire);
+            avail = cached_write_idx_ - read;
+            if (avail == 0) {
+                return 0;
+            }
+        }
+        const std::size_t count = avail < max_batch ? avail : max_batch;
+        for (std::size_t i = 0; i < count; ++i) {
+            fn(buffer_[(read + i) & kMask], i);
+        }
+        read_idx_.store(read + count, std::memory_order_release);
+        return count;
+    }
+
     [[nodiscard]] HFT_FORCEINLINE bool try_push(const T& item) noexcept {
         return try_emplace(item);
     }
@@ -92,7 +112,7 @@ public:
     [[nodiscard]] std::size_t size_approx() const noexcept {
         const std::size_t write = write_idx_.load(std::memory_order_acquire);
         const std::size_t read = read_idx_.load(std::memory_order_acquire);
-        return write >= read ? (write - read) : 0;
+        return write - read;
     }
 
     [[nodiscard]] bool empty() const noexcept {

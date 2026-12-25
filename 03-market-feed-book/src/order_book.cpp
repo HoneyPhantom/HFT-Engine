@@ -11,12 +11,36 @@ std::size_t next_pow2_at_least_8(std::size_t n) noexcept {
     return n <= 8 ? 8 : std::bit_ceil(n);
 }
 
+constexpr std::uint64_t kMaxFastTick = 1ULL << 26;
+
+constexpr bool can_use_fast_tick_div(std::int64_t tick_size) noexcept {
+    return tick_size > 0 && static_cast<std::uint64_t>(tick_size) < kMaxFastTick;
+}
+
+constexpr std::uint64_t compute_tick_inv_mul(std::int64_t tick_size) noexcept {
+    if (!can_use_fast_tick_div(tick_size) || tick_size == 1) {
+        return 0;
+    }
+    const auto d = static_cast<std::uint64_t>(tick_size);
+    return static_cast<std::uint64_t>(((static_cast<unsigned __int128>(1) << 64) + d - 1) / d);
+}
+
+constexpr std::uint64_t compute_max_level_diff(std::int64_t tick_size) noexcept {
+    if (!can_use_fast_tick_div(tick_size)) {
+        return 0;
+    }
+    return static_cast<std::uint64_t>(kMaxBookLevels) * static_cast<std::uint64_t>(tick_size);
+}
+
 }  // namespace
 
 MboOrderBook::MboOrderBook(const BookConfig& cfg) noexcept
     : pool_(cfg.max_orders),
       order_map_(next_pow2_at_least_8(cfg.max_orders * 2)),
-      cfg_(cfg) {}
+      cfg_(cfg),
+      tick_inv_mul_(compute_tick_inv_mul(cfg.tick_size.raw)),
+      max_level_diff_(compute_max_level_diff(cfg.tick_size.raw)),
+      use_fast_div_(can_use_fast_tick_div(cfg.tick_size.raw)) {}
 
 void MboOrderBook::reset() noexcept {
     bid_mask_.clear_all();
@@ -36,21 +60,34 @@ void MboOrderBook::reset() noexcept {
     last_ofi_delta_ = 0;
     best_bid_idx_ = -1;
     best_ask_idx_ = -1;
+    last_top_changed_ = false;
 }
 
 int MboOrderBook::price_to_level(std::int64_t price_ticks) const noexcept {
     if (price_ticks < cfg_.base_price.raw || cfg_.tick_size.raw <= 0) {
         return -1;
     }
-    const std::int64_t diff = price_ticks - cfg_.base_price.raw;
-    if ((diff % cfg_.tick_size.raw) != 0) {
+    const auto udiff = static_cast<std::uint64_t>(price_ticks - cfg_.base_price.raw);
+    const auto tick = static_cast<std::uint64_t>(cfg_.tick_size.raw);
+    if (use_fast_div_) [[likely]] {
+        if (udiff >= max_level_diff_) [[unlikely]] {
+            return -1;
+        }
+        if (tick == 1) {
+            return static_cast<int>(udiff);
+        }
+        const auto q = static_cast<std::uint64_t>(
+            (static_cast<unsigned __int128>(udiff) * tick_inv_mul_) >> 64);
+        if (q * tick != udiff) [[unlikely]] {
+            return -1;
+        }
+        return static_cast<int>(q);
+    }
+    if ((udiff % tick) != 0) {
         return -1;
     }
-    const std::int64_t lvl = diff / cfg_.tick_size.raw;
-    if (lvl < 0 || lvl >= kMaxBookLevels) {
-        return -1;
-    }
-    return static_cast<int>(lvl);
+    const std::uint64_t lvl = udiff / tick;
+    return lvl < static_cast<std::uint64_t>(kMaxBookLevels) ? static_cast<int>(lvl) : -1;
 }
 
 std::int64_t MboOrderBook::level_to_price(int level_idx) const noexcept {
@@ -163,25 +200,62 @@ void MboOrderBook::update_ofi(const BboState& before, const BboState& after) noe
     cumulative_ofi_ += last_ofi_delta_;
 }
 
-bool MboOrderBook::apply(const common::MdMessage& msg,
-                         common::TimestampNs local_ts_ns) noexcept {
-    if (msg.magic != common::kMdMagic) [[unlikely]] {
+bool MboOrderBook::is_within_top_levels(common::Side side, int lvl_idx) const noexcept {
+    if (lvl_idx < 0) {
         return false;
+    }
+    if (side == common::Side::kBuy) {
+        if (best_bid_idx_ == -1 || lvl_idx >= best_bid_idx_) {
+            return true;
+        }
+        int cur = best_bid_idx_;
+        for (int rank = 1; rank < 5; ++rank) {
+            cur = bid_mask_.find_prev(cur);
+            if (cur == -1 || lvl_idx >= cur) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (best_ask_idx_ == -1 || lvl_idx <= best_ask_idx_) {
+        return true;
+    }
+    int cur = best_ask_idx_;
+    for (int rank = 1; rank < 5; ++rank) {
+        cur = ask_mask_.find_next(cur);
+        if (cur == -1 || lvl_idx <= cur) {
+            return true;
+        }
+    }
+    return false;
+}
+
+template <bool CheckMagic>
+bool MboOrderBook::apply_impl(const common::MdMessage& msg,
+                              common::TimestampNs local_ts_ns) noexcept {
+    if constexpr (CheckMagic) {
+        if (msg.magic != common::kMdMagic) [[unlikely]] {
+            last_top_changed_ = false;
+            return false;
+        }
     }
     if (msg.msg_type == common::MdMsgType::kBookClear) {
         reset();
         last_exchange_ts_ns_ = msg.timestamp_ns;
         last_local_ts_ns_ = local_ts_ns;
         last_seq_num_ = msg.seq_num;
+        last_top_changed_ = true;
         return true;
     }
     if (msg.msg_type == common::MdMsgType::kHeartbeat) {
         last_exchange_ts_ns_ = msg.timestamp_ns;
         last_local_ts_ns_ = local_ts_ns;
         last_seq_num_ = msg.seq_num;
+        last_top_changed_ = false;
         return true;
     }
     if (msg.symbol_id != cfg_.symbol_id) [[unlikely]] {
+        last_top_changed_ = false;
         return false;
     }
     if (msg.msg_type == common::MdMsgType::kTrade) {
@@ -194,11 +268,13 @@ bool MboOrderBook::apply(const common::MdMessage& msg,
         last_local_ts_ns_ = local_ts_ns;
         last_seq_num_ = msg.seq_num;
         last_ofi_delta_ = 0;
+        last_top_changed_ = false;
         ++update_count_;
         return true;
     }
 
     const BboState before = capture_bbo();
+    last_top_changed_ = false;
     bool ok = false;
     switch (msg.msg_type) {
         case common::MdMsgType::kAddOrder:
@@ -223,8 +299,20 @@ bool MboOrderBook::apply(const common::MdMessage& msg,
         last_local_ts_ns_ = local_ts_ns;
         last_seq_num_ = msg.seq_num;
         ++update_count_;
+    } else {
+        last_top_changed_ = false;
     }
     return ok;
+}
+
+bool MboOrderBook::apply(const common::MdMessage& msg,
+                         common::TimestampNs local_ts_ns) noexcept {
+    return apply_impl<true>(msg, local_ts_ns);
+}
+
+bool MboOrderBook::apply_validated(const common::MdMessage& msg,
+                                   common::TimestampNs local_ts_ns) noexcept {
+    return apply_impl<false>(msg, local_ts_ns);
 }
 
 bool MboOrderBook::handle_add(const common::MdMessage& msg) noexcept {
@@ -269,6 +357,7 @@ bool MboOrderBook::handle_add(const common::MdMessage& msg) noexcept {
             best_ask_idx_ = lvl_idx;
         }
     }
+    last_top_changed_ = is_within_top_levels(msg.side, lvl_idx);
     return true;
 }
 
@@ -290,6 +379,7 @@ bool MboOrderBook::handle_modify(const common::MdMessage& msg) noexcept {
         } else {
             asks_[static_cast<std::size_t>(ord.level_idx)].total_qty += diff;
         }
+        last_top_changed_ = is_within_top_levels(ord.side, ord.level_idx);
         return true;
     }
 
@@ -298,11 +388,14 @@ bool MboOrderBook::handle_modify(const common::MdMessage& msg) noexcept {
         return false;
     }
     const common::Side side = ord.side;
+    const bool old_top = is_within_top_levels(side, ord.level_idx);
     remove_order_node(node_idx);
 
     common::MdMessage add_msg = msg;
     add_msg.side = side;
-    return handle_add(add_msg);
+    const bool added = handle_add(add_msg);
+    last_top_changed_ = old_top || (added && last_top_changed_);
+    return added;
 }
 
 bool MboOrderBook::handle_cancel(const common::MdMessage& msg) noexcept {
@@ -310,6 +403,8 @@ bool MboOrderBook::handle_cancel(const common::MdMessage& msg) noexcept {
     if (node_idx == common::kNullIdx) [[unlikely]] {
         return false;
     }
+    const MboOrder& ord = pool_[node_idx];
+    last_top_changed_ = is_within_top_levels(ord.side, ord.level_idx);
     remove_order_node(node_idx);
     return true;
 }

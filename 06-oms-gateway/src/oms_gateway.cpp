@@ -8,9 +8,8 @@ namespace hft::oms {
 OmsGateway::OmsGateway(OmsGatewayConfig cfg) noexcept
     : cfg_(std::move(cfg)),
       sm_(cfg_.max_orders, cfg_.symbol_id),
-      reconciler_(cfg_.max_orders) {
-    (void)telemetry::TscClock::instance();
-}
+      reconciler_(cfg_.max_orders),
+      clock_(&telemetry::TscClock::instance()) {}
 
 bool OmsGateway::connect(int timeout_ms) noexcept {
     if (!order_client_.connect(cfg_.host, cfg_.order_port, timeout_ms)) {
@@ -41,7 +40,8 @@ bool OmsGateway::reconnect_drop_copy(int timeout_ms) noexcept {
 }
 
 bool OmsGateway::submit_order(const common::OrderIntent& intent,
-                              common::OrderId& cl_order_id_out) noexcept {
+                              common::OrderId& cl_order_id_out,
+                              common::TimestampNs client_ts_ns) noexcept {
     if (!order_client_.is_connected()) [[unlikely]] {
         return false;
     }
@@ -51,7 +51,7 @@ bool OmsGateway::submit_order(const common::OrderIntent& intent,
     }
 
     common::ClientOrderMsg msg;
-    const common::TimestampNs ts = telemetry::TscClock::instance().now_ns();
+    const common::TimestampNs ts = client_ts_ns > 0 ? client_ts_ns : clock_->now_ns();
     WireEncoder::encode_new_order(intent, cfg_.client_id, cl_id, ts, msg);
     if (!order_client_.queue_send(&msg, sizeof(msg))) [[unlikely]] {
         return false;
@@ -69,7 +69,7 @@ bool OmsGateway::cancel_order(common::OrderId orig_cl_order_id) noexcept {
     }
     const common::OrderId cancel_id = next_cl_order_id_++;
     common::ClientOrderMsg msg;
-    const common::TimestampNs ts = telemetry::TscClock::instance().now_ns();
+    const common::TimestampNs ts = clock_->now_ns();
     WireEncoder::encode_cancel(cfg_.client_id, cfg_.symbol_id, cancel_id,
                                orig_cl_order_id, ts, msg);
     return order_client_.queue_send(&msg, sizeof(msg));
@@ -87,7 +87,7 @@ bool OmsGateway::replace_order(common::OrderId orig_cl_order_id,
         return false;
     }
     common::ClientOrderMsg msg;
-    const common::TimestampNs ts = telemetry::TscClock::instance().now_ns();
+    const common::TimestampNs ts = clock_->now_ns();
     WireEncoder::encode_replace(cfg_.client_id, cfg_.symbol_id, new_id,
                                 orig_cl_order_id, new_price, new_qty, ts, msg);
     if (!order_client_.queue_send(&msg, sizeof(msg))) [[unlikely]] {
@@ -106,7 +106,13 @@ std::size_t OmsGateway::poll_once(int timeout_ms, OmsCallbacks* callbacks) noexc
     DiscrepancySink* dsink_ptr = (dsink.on_discrepancy != nullptr) ? &dsink : nullptr;
 
     std::size_t events = 0;
-    const common::TimestampNs now_ns = telemetry::TscClock::instance().now_ns();
+    common::TimestampNs now_ns = 0;
+    auto lazy_now_ns = [&]() noexcept -> common::TimestampNs {
+        if (now_ns == 0) {
+            now_ns = clock_->now_ns();
+        }
+        return now_ns;
+    };
 
     if (order_client_.is_connected()) {
         events += order_client_.poll_frames(
@@ -116,7 +122,7 @@ std::size_t OmsGateway::poll_once(int timeout_ms, OmsCallbacks* callbacks) noexc
                 if (WireEncoder::deserialize_exec(std::span<const std::uint8_t>(data, len), rep)) {
                     (void)sm_.on_exec_report(rep);
                     if (cfg_.enable_drop_copy) {
-                        (void)reconciler_.on_primary_exec(rep, now_ns, dsink_ptr);
+                        (void)reconciler_.on_primary_exec(rep, lazy_now_ns(), dsink_ptr);
                     }
                     if (callbacks != nullptr && callbacks->on_exec != nullptr) {
                         callbacks->on_exec(callbacks->ctx, rep);
@@ -132,14 +138,14 @@ std::size_t OmsGateway::poll_once(int timeout_ms, OmsCallbacks* callbacks) noexc
                 common::ExecReport rep;
                 if (WireEncoder::deserialize_exec(std::span<const std::uint8_t>(data, len), rep)) {
                     if (rep.client_id == cfg_.client_id) {
-                        (void)reconciler_.on_drop_copy_exec(rep, now_ns, dsink_ptr);
+                        (void)reconciler_.on_drop_copy_exec(rep, lazy_now_ns(), dsink_ptr);
                     }
                 }
             });
     }
 
     if (cfg_.enable_drop_copy && cfg_.reconcile_timeout_ns > 0) {
-        (void)reconciler_.audit_timeouts(now_ns, cfg_.reconcile_timeout_ns, dsink_ptr);
+        (void)reconciler_.audit_timeouts(lazy_now_ns(), cfg_.reconcile_timeout_ns, dsink_ptr);
     }
 
     return events;

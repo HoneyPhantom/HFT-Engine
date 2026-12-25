@@ -21,9 +21,7 @@ void noop_md(void*, const MdMessage&) noexcept {}
 
 int main() {
     auto& clock = TscClock::instance();
-    configure_hot_thread(CoreTopology{}.hot_exchange_core,
-                         static_cast<std::uint32_t>(clock.ns_to_cycles(50'000)),
-                         static_cast<std::uint32_t>(clock.ns_to_cycles(100'000)));
+    (void)pin_thread({CoreTopology{}.hot_exchange_core, ThreadPath::kHotRealtime, 0, 0});
     MatchingEngine engine;
     EventSink sink{nullptr, &noop_exec, &noop_md};
 

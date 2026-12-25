@@ -16,9 +16,8 @@ std::size_t next_pow2_at_least_8(std::size_t n) noexcept {
 OrderStateMachine::OrderStateMachine(std::size_t max_orders,
                                      common::SymbolId symbol_id) noexcept
     : pool_(max_orders),
-      order_map_(next_pow2_at_least_8(max_orders * 2)) {
-    exposure_.symbol_id = symbol_id;
-}
+      order_map_(next_pow2_at_least_8(max_orders * 2)),
+      exposure_{.symbol_id = symbol_id} {}
 
 void OrderStateMachine::reset() noexcept {
     pool_.reset();

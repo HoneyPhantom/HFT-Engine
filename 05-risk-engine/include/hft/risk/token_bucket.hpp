@@ -10,9 +10,10 @@ class DeterministicTokenBucket {
 public:
     static constexpr std::uint64_t kScale = 1'000'000'000ULL;
 
-    explicit DeterministicTokenBucket(std::uint32_t rate_per_sec = 0) noexcept {
-        reconfigure(rate_per_sec);
-    }
+    explicit DeterministicTokenBucket(std::uint32_t rate_per_sec = 0) noexcept
+        : capacity_scaled_(static_cast<std::uint64_t>(rate_per_sec) * kScale),
+          tokens_scaled_(static_cast<std::uint64_t>(rate_per_sec) * kScale),
+          rate_per_sec_(rate_per_sec) {}
 
     void reconfigure(std::uint32_t rate_per_sec) noexcept {
         rate_per_sec_ = rate_per_sec;

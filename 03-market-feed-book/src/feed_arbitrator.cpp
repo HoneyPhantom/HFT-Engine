@@ -2,9 +2,12 @@
 
 namespace hft::feed {
 
-FeedArbitrator::FeedArbitrator(common::SeqNum initial_expected_seq) noexcept {
-    reset(initial_expected_seq);
-}
+FeedArbitrator::FeedArbitrator(common::SeqNum initial_expected_seq) noexcept
+    : seen_bits_{},
+      stats_{
+          .highest_seq = (initial_expected_seq > 0 ? initial_expected_seq : 1) - 1,
+          .expected_seq = initial_expected_seq > 0 ? initial_expected_seq : 1,
+      } {}
 
 void FeedArbitrator::reset(common::SeqNum initial_expected_seq) noexcept {
     seen_bits_.fill(0);

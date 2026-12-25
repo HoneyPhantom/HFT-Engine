@@ -19,14 +19,33 @@ enum class LogLevel : std::uint8_t {
     kError,
 };
 
+enum class LogKind : std::uint8_t {
+    kText = 0,
+    kOrderSent = 1,
+    kRiskReject = 2,
+    kDiscrepancy = 3,
+};
+
+struct RawLogEvent {
+    std::uint64_t a{0};
+    std::uint64_t b{0};
+    std::int64_t c{0};
+    std::uint32_t code{0};
+    std::uint8_t side{0};
+};
+
 struct HFT_ALIGN_CACHELINE LogEntry {
-    static constexpr std::size_t kMaxMsgLen = 114;
+    static constexpr std::size_t kMaxMsgLen = 112;
 
     std::uint64_t tsc_cycles{0};
     std::uint32_t seq{0};
     LogLevel level{LogLevel::kInfo};
+    LogKind kind{LogKind::kText};
     std::uint8_t msg_len{0};
-    char msg[kMaxMsgLen]{};
+    union Payload {
+        char msg[kMaxMsgLen]{};
+        RawLogEvent event;
+    } payload{};
 };
 
 static_assert(sizeof(LogEntry) == 128);
@@ -55,6 +74,10 @@ public:
 
     [[gnu::format(printf, 3, 4)]]
     bool try_logf(LogLevel level, const char* fmt, ...) noexcept;
+
+    bool try_log_event(LogLevel level, LogKind kind,
+                       std::uint64_t a, std::uint64_t b, std::int64_t c,
+                       std::uint32_t code = 0, std::uint8_t side = 0) noexcept;
 
     [[nodiscard]] std::uint64_t logged_count() const noexcept {
         return logged_count_.load(std::memory_order_relaxed);

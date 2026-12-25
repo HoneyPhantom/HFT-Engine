@@ -102,6 +102,48 @@ HFT_TEST("zero_copy_spsc_concurrent_fifo_integrity") {
     HFT_CHECK(ring->empty());
 }
 
+HFT_TEST("zero_copy_spsc_consume_batch_wraparound") {
+    ZeroCopySPSC<std::uint64_t, 8> ring;
+    std::size_t calls = 0;
+    HFT_CHECK(ring.consume_batch([&](std::uint64_t&, std::size_t) { ++calls; }) == 0);
+    HFT_CHECK(calls == 0);
+
+    for (std::uint64_t i = 1; i <= 6; ++i) {
+        HFT_CHECK(ring.try_push(i));
+    }
+
+    std::uint64_t expected = 1;
+    const std::size_t first = ring.consume_batch(
+        [&](const std::uint64_t& v, std::size_t idx) {
+            HFT_CHECK(idx == (expected - 1));
+            HFT_CHECK(v == expected);
+            ++expected;
+        },
+        4);
+    HFT_CHECK(first == 4);
+    HFT_CHECK(expected == 5);
+
+    for (std::uint64_t i = 7; i <= 12; ++i) {
+        HFT_CHECK(ring.try_push(i));
+    }
+    HFT_CHECK(!ring.try_push(999));
+
+    std::size_t drained = 0;
+    while (expected <= 12) {
+        const std::size_t n = ring.consume_batch(
+            [&](const std::uint64_t& v, std::size_t idx) {
+                HFT_CHECK(idx < 8);
+                HFT_CHECK(v == expected);
+                ++expected;
+            },
+            8);
+        HFT_REQUIRE(n > 0);
+        drained += n;
+    }
+    HFT_CHECK(drained == 8);
+    HFT_CHECK(ring.empty());
+}
+
 HFT_TEST("thread_pin_hot_and_cold_paths") {
     HFT_CHECK(hft::common::hardware_core_count() >= 1);
     const hft::common::CoreTopology topo{};

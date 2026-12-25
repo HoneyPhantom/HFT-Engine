@@ -115,17 +115,4 @@ inline bool pin_thread(const ThreadPinConfig& cfg) noexcept {
     return ok;
 }
 
-inline void configure_hot_thread(int core_id = -1,
-                                 std::uint32_t comp_cycles = 0,
-                                 std::uint32_t constraint_cycles = 0) noexcept {
-    ThreadPinConfig cfg;
-    cfg.core_id = core_id;
-    cfg.path = (constraint_cycles > 0 && comp_cycles > 0)
-                   ? ThreadPath::kHotRealtime
-                   : ThreadPath::kHotInteractive;
-    cfg.rt_comp_cycles = comp_cycles;
-    cfg.rt_constraint_cycles = constraint_cycles;
-    (void)pin_thread(cfg);
-}
-
 }  // namespace hft::common

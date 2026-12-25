@@ -89,12 +89,13 @@ bool AsyncLogger::try_log(LogLevel level, std::string_view message) noexcept {
     slot->tsc_cycles = TscClock::now_cycles();
     slot->seq = next_seq_++;
     slot->level = level;
+    slot->kind = LogKind::kText;
     const std::size_t copy_len = std::min(message.size(), LogEntry::kMaxMsgLen - 1);
     slot->msg_len = static_cast<std::uint8_t>(copy_len);
     if (copy_len > 0) {
-        std::memcpy(slot->msg, message.data(), copy_len);
+        std::memcpy(slot->payload.msg, message.data(), copy_len);
     }
-    slot->msg[copy_len] = '\0';
+    slot->payload.msg[copy_len] = '\0';
     ring_->commit_write();
     return true;
 }
@@ -112,21 +113,44 @@ bool AsyncLogger::try_logf(LogLevel level, const char* fmt, ...) noexcept {
     slot->tsc_cycles = TscClock::now_cycles();
     slot->seq = next_seq_++;
     slot->level = level;
+    slot->kind = LogKind::kText;
 
     va_list args;
     va_start(args, fmt);
-    const int written = std::vsnprintf(slot->msg, LogEntry::kMaxMsgLen, fmt, args);
+    const int written = std::vsnprintf(slot->payload.msg, LogEntry::kMaxMsgLen, fmt, args);
     va_end(args);
 
     if (written <= 0) {
         slot->msg_len = 0;
-        slot->msg[0] = '\0';
+        slot->payload.msg[0] = '\0';
     } else {
         const std::size_t bounded =
             std::min(static_cast<std::size_t>(written), LogEntry::kMaxMsgLen - 1);
         slot->msg_len = static_cast<std::uint8_t>(bounded);
-        slot->msg[bounded] = '\0';
+        slot->payload.msg[bounded] = '\0';
     }
+    ring_->commit_write();
+    return true;
+}
+
+bool AsyncLogger::try_log_event(LogLevel level, LogKind kind,
+                                std::uint64_t a, std::uint64_t b, std::int64_t c,
+                                std::uint32_t code, std::uint8_t side) noexcept {
+    if (static_cast<std::uint8_t>(level) <
+        static_cast<std::uint8_t>(min_level_.load(std::memory_order_relaxed))) {
+        return true;
+    }
+    LogEntry* slot = ring_->get_write_slot();
+    if (slot == nullptr) [[unlikely]] {
+        dropped_count_.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    slot->tsc_cycles = TscClock::now_cycles();
+    slot->seq = next_seq_++;
+    slot->level = level;
+    slot->kind = kind;
+    slot->msg_len = 0;
+    slot->payload.event = RawLogEvent{a, b, c, code, side};
     ring_->commit_write();
     return true;
 }
@@ -184,13 +208,48 @@ void AsyncLogger::write_entry(const LogEntry& entry) noexcept {
     const std::uint64_t secs = elapsed_ns / 1'000'000'000ULL;
     const std::uint64_t sub_ns = elapsed_ns % 1'000'000'000ULL;
 
-    std::fprintf(output_, "[+%llu.%09llu] #%u [%s] %.*s\n",
-                 static_cast<unsigned long long>(secs),
-                 static_cast<unsigned long long>(sub_ns),
-                 entry.seq,
-                 level_tag(entry.level),
-                 static_cast<int>(entry.msg_len),
-                 entry.msg);
+    switch (entry.kind) {
+        case LogKind::kText:
+            std::fprintf(output_, "[+%llu.%09llu] #%u [%s] %.*s\n",
+                         static_cast<unsigned long long>(secs),
+                         static_cast<unsigned long long>(sub_ns),
+                         entry.seq,
+                         level_tag(entry.level),
+                         static_cast<int>(entry.msg_len),
+                         entry.payload.msg);
+            break;
+        case LogKind::kOrderSent:
+            std::fprintf(output_, "[+%llu.%09llu] #%u [%s] order_sent id=%llu side=%s px=%.4f qty=%lld\n",
+                         static_cast<unsigned long long>(secs),
+                         static_cast<unsigned long long>(sub_ns),
+                         entry.seq,
+                         level_tag(entry.level),
+                         static_cast<unsigned long long>(entry.payload.event.a),
+                         entry.payload.event.side == 0 ? "BUY" : "SELL",
+                         static_cast<double>(entry.payload.event.b) / 10000.0,
+                         static_cast<long long>(entry.payload.event.c));
+            break;
+        case LogKind::kRiskReject:
+            std::fprintf(output_, "[+%llu.%09llu] #%u [%s] risk_reject reason=%u side=%u qty=%lld\n",
+                         static_cast<unsigned long long>(secs),
+                         static_cast<unsigned long long>(sub_ns),
+                         entry.seq,
+                         level_tag(entry.level),
+                         static_cast<unsigned>(entry.payload.event.code),
+                         static_cast<unsigned>(entry.payload.event.side),
+                         static_cast<long long>(entry.payload.event.c));
+            break;
+        case LogKind::kDiscrepancy:
+            std::fprintf(output_, "[+%llu.%09llu] #%u [%s] dc_discrepancy type=%u exec_id=%llu cl_id=%llu\n",
+                         static_cast<unsigned long long>(secs),
+                         static_cast<unsigned long long>(sub_ns),
+                         entry.seq,
+                         level_tag(entry.level),
+                         static_cast<unsigned>(entry.payload.event.code),
+                         static_cast<unsigned long long>(entry.payload.event.a),
+                         static_cast<unsigned long long>(entry.payload.event.b));
+            break;
+    }
 }
 
 }  // namespace hft::telemetry

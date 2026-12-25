@@ -10,6 +10,10 @@
 #include "hft/oms/order_state_machine.hpp"
 #include "hft/oms/tcp_client.hpp"
 
+namespace hft::telemetry {
+class TscClock;
+}
+
 namespace hft::oms {
 
 struct OmsGatewayConfig {
@@ -40,7 +44,8 @@ public:
     [[nodiscard]] bool reconnect_drop_copy(int timeout_ms = 1000) noexcept;
 
     [[nodiscard]] bool submit_order(const common::OrderIntent& intent,
-                                    common::OrderId& cl_order_id_out) noexcept;
+                                    common::OrderId& cl_order_id_out,
+                                    common::TimestampNs client_ts_ns = 0) noexcept;
     [[nodiscard]] bool cancel_order(common::OrderId orig_cl_order_id) noexcept;
     [[nodiscard]] bool replace_order(common::OrderId orig_cl_order_id,
                                      common::Price new_price,
@@ -63,6 +68,7 @@ private:
     DropCopyReconciler reconciler_;
     TcpClient order_client_;
     TcpClient dc_client_;
+    const telemetry::TscClock* clock_;
     common::OrderId next_cl_order_id_{1};
 };
 

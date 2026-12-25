@@ -18,9 +18,7 @@ using hft::telemetry::TscClock;
 
 int main() {
     auto& clock = TscClock::instance();
-    configure_hot_thread(CoreTopology{}.hot_feed_core,
-                         static_cast<std::uint32_t>(clock.ns_to_cycles(50'000)),
-                         static_cast<std::uint32_t>(clock.ns_to_cycles(100'000)));
+    (void)pin_thread({CoreTopology{}.hot_feed_core, ThreadPath::kHotRealtime, 0, 0});
     constexpr std::size_t kUpdates = 1'000'000;
 
     std::vector<MdMessage> msgs;

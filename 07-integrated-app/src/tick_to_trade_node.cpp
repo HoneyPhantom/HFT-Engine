@@ -9,14 +9,15 @@ TickToTradeNode::TickToTradeNode(const AppConfig& cfg,
                                  telemetry::AsyncLogger* logger) noexcept
     : cfg_(cfg),
       logger_(logger),
+      clock_(&telemetry::TscClock::instance()),
       book_(cfg.book_cfg),
       strategy_(cfg.strategy_cfg),
       risk_(cfg.risk_cfg, cfg.starting_equity),
       oms_(cfg.oms_cfg),
-      md_ring_(std::make_unique<telemetry::ZeroCopySPSC<IngressMdEvent, kMdRingCapacity>>()),
-      t2t_hist_(1, 10'000'000, 3) {
-    (void)telemetry::TscClock::instance();
-}
+      md_ring_(cfg.single_thread
+                   ? nullptr
+                   : std::make_unique<telemetry::ZeroCopySPSC<IngressMdEvent, kMdRingCapacity>>()),
+      t2t_hist_(1, 10'000'000, 3) {}
 
 TickToTradeNode::~TickToTradeNode() {
     stop();
@@ -34,10 +35,11 @@ bool TickToTradeNode::init(int connect_timeout_ms) noexcept {
     }
     if (logger_ != nullptr) {
         (void)logger_->try_logf(telemetry::LogLevel::kInfo,
-                                "TickToTradeNode initialized feedA=%u feedB=%u order=%u",
+                                "TickToTradeNode initialized feedA=%u feedB=%u order=%u mode=%s",
                                 listener_.bound_port_a(),
                                 listener_.bound_port_b(),
-                                cfg_.oms_cfg.order_port);
+                                cfg_.oms_cfg.order_port,
+                                cfg_.single_thread ? "single" : "dual");
     }
     return true;
 }
@@ -52,8 +54,12 @@ void TickToTradeNode::start() noexcept {
     if (!running_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
         return;
     }
-    feed_thread_ = std::thread([this]() noexcept { feed_loop(); });
-    hot_thread_ = std::thread([this]() noexcept { hot_loop(); });
+    if (cfg_.single_thread) {
+        hot_thread_ = std::thread([this]() noexcept { single_thread_loop(); });
+    } else {
+        feed_thread_ = std::thread([this]() noexcept { feed_loop(); });
+        hot_thread_ = std::thread([this]() noexcept { hot_loop(); });
+    }
 }
 
 void TickToTradeNode::stop() noexcept {
@@ -69,6 +75,17 @@ void TickToTradeNode::stop() noexcept {
 }
 
 std::size_t TickToTradeNode::step_feed(int timeout_ms) noexcept {
+    if (cfg_.single_thread || md_ring_ == nullptr) {
+        feed::PacketSink sink{
+            this,
+            [](void* ctx, const common::MdMessage& msg, feed::FeedSource,
+               feed::ArbitrateOutcome) noexcept {
+                auto* self = static_cast<TickToTradeNode*>(ctx);
+                self->process_md_event(msg, telemetry::TscClock::start_cycles());
+            }};
+        return listener_.poll_once(timeout_ms, sink);
+    }
+
     struct FeedCtx {
         telemetry::ZeroCopySPSC<IngressMdEvent, kMdRingCapacity>* ring;
         std::atomic<std::uint64_t>* drops;
@@ -95,11 +112,13 @@ std::size_t TickToTradeNode::step_feed(int timeout_ms) noexcept {
 
 std::size_t TickToTradeNode::step_hot() noexcept {
     std::size_t work = 0;
-    const IngressMdEvent* ev = nullptr;
-    while ((ev = md_ring_->peek_read_slot()) != nullptr) {
-        process_md_event(*ev);
-        md_ring_->commit_read();
-        ++work;
+    if (md_ring_ != nullptr) {
+        const IngressMdEvent* ev = nullptr;
+        while ((ev = md_ring_->peek_read_slot()) != nullptr) {
+            process_md_event(ev->md, ev->rx_cycles);
+            md_ring_->commit_read();
+            ++work;
+        }
     }
 
     oms::OmsCallbacks cb{this, &TickToTradeNode::on_oms_exec, &TickToTradeNode::on_oms_discrepancy};
@@ -137,7 +156,7 @@ void TickToTradeNode::hot_loop() noexcept {
         std::size_t md_work = 0;
         const IngressMdEvent* ev = nullptr;
         while ((ev = md_ring_->peek_read_slot()) != nullptr) {
-            process_md_event(*ev);
+            process_md_event(ev->md, ev->rx_cycles);
             md_ring_->commit_read();
             ++md_work;
         }
@@ -159,11 +178,47 @@ void TickToTradeNode::hot_loop() noexcept {
     }
 }
 
-void TickToTradeNode::process_md_event(const IngressMdEvent& ev) noexcept {
-    const auto& clock = telemetry::TscClock::instance();
-    const common::TimestampNs rx_ns = clock.cycles_to_ns(ev.rx_cycles);
+void TickToTradeNode::single_thread_loop() noexcept {
+    if (cfg_.pin_threads) {
+        (void)common::pin_thread(
+            {cfg_.cores.hot_strategy_core, common::ThreadPath::kHotRealtime, 0, 0});
+    }
+    oms::OmsCallbacks cb{this, &TickToTradeNode::on_oms_exec, &TickToTradeNode::on_oms_discrepancy};
+    feed::PacketSink sink{
+        this,
+        [](void* ctx, const common::MdMessage& msg, feed::FeedSource,
+           feed::ArbitrateOutcome) noexcept {
+            auto* self = static_cast<TickToTradeNode*>(ctx);
+            self->process_md_event(msg, telemetry::TscClock::start_cycles());
+        }};
 
-    if (!book_.apply(ev.md, rx_ns)) {
+    std::uint32_t idle_spins = 0;
+    std::uint32_t md_batches = 0;
+    while (running_.load(std::memory_order_acquire)) {
+        const std::size_t md_work = listener_.poll_once(0, sink);
+        if (md_work > 0) {
+            idle_spins = 0;
+            if (++md_batches >= 16) {
+                md_batches = 0;
+                (void)oms_.poll_once(0, &cb);
+            }
+        } else if (++idle_spins >= 2048) {
+            idle_spins = 0;
+            md_batches = 0;
+            (void)oms_.poll_once(0, &cb);
+        } else {
+            common::cpu_relax();
+        }
+    }
+    while (listener_.poll_once(0, sink) > 0 || oms_.poll_once(0, &cb) > 0) {
+    }
+}
+
+void TickToTradeNode::process_md_event(const common::MdMessage& md,
+                                       std::uint64_t rx_cycles) noexcept {
+    const common::TimestampNs rx_ns = clock_->cycles_to_ns(rx_cycles);
+
+    if (!book_.apply_validated(md, rx_ns) || !book_.last_top_changed()) {
         return;
     }
 
@@ -180,31 +235,34 @@ void TickToTradeNode::process_md_event(const IngressMdEvent& ev) noexcept {
         risk_.evaluate(intent, snap, exp.open_buy_qty, exp.open_sell_qty);
     if (!decision.is_approved()) {
         if (logger_ != nullptr) {
-            (void)logger_->try_logf(telemetry::LogLevel::kWarn,
-                                    "risk_reject reason=%u side=%u qty=%lld",
-                                    static_cast<unsigned>(decision.reason),
-                                    static_cast<unsigned>(intent.side),
-                                    static_cast<long long>(intent.qty.raw));
+            (void)logger_->try_log_event(
+                telemetry::LogLevel::kWarn,
+                telemetry::LogKind::kRiskReject,
+                0, 0, intent.qty.raw,
+                static_cast<std::uint32_t>(decision.reason),
+                static_cast<std::uint8_t>(intent.side));
         }
         return;
     }
 
     intent.qty = decision.approved_qty;
     common::OrderId cl_id = 0;
-    if (oms_.submit_order(intent, cl_id)) [[likely]] {
+    if (oms_.submit_order(intent, cl_id, rx_ns)) [[likely]] {
         const std::uint64_t tx_cycles = telemetry::TscClock::stop_cycles();
         const std::uint64_t delta =
-            tx_cycles >= ev.rx_cycles ? (tx_cycles - ev.rx_cycles) : 0;
-        t2t_hist_.record(clock.cycles_to_ns(delta));
+            tx_cycles >= rx_cycles ? (tx_cycles - rx_cycles) : 0;
+        t2t_hist_.record(clock_->cycles_to_ns(delta));
         orders_sent_.fetch_add(1, std::memory_order_relaxed);
 
         if (logger_ != nullptr) {
-            (void)logger_->try_logf(telemetry::LogLevel::kInfo,
-                                    "order_sent id=%llu side=%s px=%.4f qty=%lld",
-                                    static_cast<unsigned long long>(cl_id),
-                                    intent.side == common::Side::kBuy ? "BUY" : "SELL",
-                                    intent.price.to_double(),
-                                    static_cast<long long>(intent.qty.raw));
+            (void)logger_->try_log_event(
+                telemetry::LogLevel::kInfo,
+                telemetry::LogKind::kOrderSent,
+                cl_id,
+                static_cast<std::uint64_t>(intent.price.raw),
+                intent.qty.raw,
+                0,
+                static_cast<std::uint8_t>(intent.side));
         }
     }
 }
@@ -217,11 +275,14 @@ void TickToTradeNode::on_oms_exec(void* ctx, const common::ExecReport& rep) noex
 void TickToTradeNode::on_oms_discrepancy(void* ctx, const oms::Discrepancy& d) noexcept {
     auto* self = static_cast<TickToTradeNode*>(ctx);
     if (self->logger_ != nullptr) {
-        (void)self->logger_->try_logf(telemetry::LogLevel::kError,
-                                      "dc_discrepancy type=%u exec_id=%llu cl_id=%llu",
-                                      static_cast<unsigned>(d.type),
-                                      static_cast<unsigned long long>(d.exec_id),
-                                      static_cast<unsigned long long>(d.cl_order_id));
+        (void)self->logger_->try_log_event(
+            telemetry::LogLevel::kError,
+            telemetry::LogKind::kDiscrepancy,
+            d.exec_id,
+            d.cl_order_id,
+            0,
+            static_cast<std::uint32_t>(d.type),
+            0);
     }
 }
 

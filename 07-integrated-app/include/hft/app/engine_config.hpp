@@ -20,6 +20,7 @@ struct AppConfig {
     common::CoreTopology cores{};
     double starting_equity{100'000.0};
     bool pin_threads{true};
+    bool single_thread{false};
 };
 
 }  // namespace hft::app

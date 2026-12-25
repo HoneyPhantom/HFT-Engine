@@ -104,6 +104,8 @@ private:
     BreakerState breaker_{};
     double starting_equity_{0.0};
     DeterministicTokenBucket fallback_limiter_{};
+    DeterministicTokenBucket* last_limiter_{nullptr};
+    std::uint32_t last_strategy_id_{0};
     std::array<StrategyLimiterSlot, kMaxStrategySlots> strategy_limiters_{};
 };
 

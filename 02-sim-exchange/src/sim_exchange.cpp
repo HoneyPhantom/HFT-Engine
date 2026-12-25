@@ -72,7 +72,7 @@ void SimExchange::stop() noexcept {
 
 void SimExchange::poll_once(int timeout_ms) noexcept {
     BinaryTcpServer::MessageHandler dc_handler{this, &SimExchange::handle_drop_copy_bytes, nullptr};
-    drop_copy_server_.poll_io(0, 0, dc_handler);
+    drop_copy_server_.poll_output_only(dc_handler);
 
     BinaryTcpServer::MessageHandler order_handler{
         this, &SimExchange::handle_order_bytes, &SimExchange::handle_order_disconnect};

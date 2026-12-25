@@ -24,6 +24,9 @@ ssize_t send_no_sigpipe(int fd, const void* buf, std::size_t len) noexcept {
 
 }  // namespace
 
+TcpClient::TcpClient() noexcept
+    : buffers_(std::make_unique<Buffers>()) {}
+
 TcpClient::~TcpClient() {
     disconnect();
 }
@@ -75,11 +78,8 @@ bool TcpClient::connect(const std::string& host, std::uint16_t port, int timeout
         }
     }
 
-    if (rx_buf_.size() < kRxCapacity) {
-        rx_buf_.resize(kRxCapacity);
-    }
-    tx_buf_.reserve(kTxCapacity);
     rx_len_ = 0;
+    tx_len_ = 0;
     tx_offset_ = 0;
     fd_ = fd;
     return true;
@@ -91,8 +91,27 @@ void TcpClient::disconnect() noexcept {
         fd_ = -1;
     }
     rx_len_ = 0;
-    tx_buf_.clear();
+    tx_len_ = 0;
     tx_offset_ = 0;
+}
+
+bool TcpClient::append_tx(const std::uint8_t* data, std::size_t len) noexcept {
+    if (tx_len_ + len > kTxCapacity) {
+        if (tx_offset_ > 0) {
+            const std::size_t rem = tx_len_ - tx_offset_;
+            if (rem > 0) {
+                std::memmove(buffers_->tx.data(), buffers_->tx.data() + tx_offset_, rem);
+            }
+            tx_len_ = rem;
+            tx_offset_ = 0;
+        }
+        if (tx_len_ + len > kTxCapacity) [[unlikely]] {
+            return false;
+        }
+    }
+    std::memcpy(buffers_->tx.data() + tx_len_, data, len);
+    tx_len_ += len;
+    return true;
 }
 
 bool TcpClient::queue_send(const void* data, std::size_t len) noexcept {
@@ -100,28 +119,26 @@ bool TcpClient::queue_send(const void* data, std::size_t len) noexcept {
         return false;
     }
     const auto* bytes = static_cast<const std::uint8_t*>(data);
-    if (tx_offset_ == tx_buf_.size()) {
+    if (tx_offset_ == tx_len_) {
         const ssize_t n = send_no_sigpipe(fd_, bytes, len);
         if (n == static_cast<ssize_t>(len)) {
             return true;
         }
         if (n > 0) {
-            tx_buf_.insert(tx_buf_.end(), bytes + n, bytes + len);
-            return true;
+            return append_tx(bytes + n, len - static_cast<std::size_t>(n));
         }
         if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
             disconnect();
             return false;
         }
     }
-    tx_buf_.insert(tx_buf_.end(), bytes, bytes + len);
-    return true;
+    return append_tx(bytes, len);
 }
 
 bool TcpClient::flush_tx() noexcept {
-    while (tx_offset_ < tx_buf_.size()) {
-        const std::size_t rem = tx_buf_.size() - tx_offset_;
-        const ssize_t n = send_no_sigpipe(fd_, tx_buf_.data() + tx_offset_, rem);
+    while (tx_offset_ < tx_len_) {
+        const std::size_t rem = tx_len_ - tx_offset_;
+        const ssize_t n = send_no_sigpipe(fd_, buffers_->tx.data() + tx_offset_, rem);
         if (n > 0) {
             tx_offset_ += static_cast<std::size_t>(n);
         } else if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
@@ -130,7 +147,7 @@ bool TcpClient::flush_tx() noexcept {
             return false;
         }
     }
-    tx_buf_.clear();
+    tx_len_ = 0;
     tx_offset_ = 0;
     return true;
 }
@@ -140,15 +157,15 @@ bool TcpClient::poll_io_raw(int timeout_ms) noexcept {
         return false;
     }
 
-    const bool has_tx = (tx_offset_ < tx_buf_.size());
+    const bool has_tx = (tx_offset_ < tx_len_);
     if (timeout_ms == 0 && !has_tx) {
         bool peer_closed = false;
         while (true) {
-            const std::size_t space = rx_buf_.size() - rx_len_;
+            const std::size_t space = kRxCapacity - rx_len_;
             if (space == 0) {
                 break;
             }
-            const ssize_t n = ::recv(fd_, rx_buf_.data() + rx_len_, space, 0);
+            const ssize_t n = ::recv(fd_, buffers_->rx.data() + rx_len_, space, 0);
             if (n > 0) {
                 rx_len_ += static_cast<std::size_t>(n);
             } else if (n == 0) {
@@ -193,11 +210,11 @@ bool TcpClient::poll_io_raw(int timeout_ms) noexcept {
     bool peer_closed = false;
     if ((pfd.revents & POLLIN) != 0) {
         while (true) {
-            const std::size_t space = rx_buf_.size() - rx_len_;
+            const std::size_t space = kRxCapacity - rx_len_;
             if (space == 0) {
                 break;
             }
-            const ssize_t n = ::recv(fd_, rx_buf_.data() + rx_len_, space, 0);
+            const ssize_t n = ::recv(fd_, buffers_->rx.data() + rx_len_, space, 0);
             if (n > 0) {
                 rx_len_ += static_cast<std::size_t>(n);
             } else if (n == 0) {
@@ -229,7 +246,7 @@ void TcpClient::consume_rx(std::size_t bytes) noexcept {
     }
     const std::size_t rem = rx_len_ - bytes;
     if (rem > 0) {
-        std::memmove(rx_buf_.data(), rx_buf_.data() + bytes, rem);
+        std::memmove(buffers_->rx.data(), buffers_->rx.data() + bytes, rem);
     }
     rx_len_ = rem;
 }

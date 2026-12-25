@@ -62,7 +62,9 @@ public:
     void reset() noexcept;
 
     bool apply(const common::MdMessage& msg, common::TimestampNs local_ts_ns = 0) noexcept;
+    bool apply_validated(const common::MdMessage& msg, common::TimestampNs local_ts_ns = 0) noexcept;
 
+    [[nodiscard]] bool last_top_changed() const noexcept { return last_top_changed_; }
     [[nodiscard]] bool best_bid(common::Price& price, common::Qty& qty) const noexcept;
     [[nodiscard]] bool best_ask(common::Price& price, common::Qty& qty) const noexcept;
     [[nodiscard]] bool has_bbo() const noexcept {
@@ -140,6 +142,10 @@ private:
     void erase_from_level(BookPriceLevel& level, std::uint32_t node_idx) noexcept;
     void remove_order_node(std::uint32_t node_idx) noexcept;
 
+    [[nodiscard]] bool is_within_top_levels(common::Side side, int lvl_idx) const noexcept;
+    template <bool CheckMagic>
+    bool apply_impl(const common::MdMessage& msg, common::TimestampNs local_ts_ns) noexcept;
+
     bool handle_add(const common::MdMessage& msg) noexcept;
     bool handle_modify(const common::MdMessage& msg) noexcept;
     bool handle_cancel(const common::MdMessage& msg) noexcept;
@@ -162,6 +168,10 @@ private:
     std::int64_t last_ofi_delta_{0};
     int best_bid_idx_{-1};
     int best_ask_idx_{-1};
+    std::uint64_t tick_inv_mul_{0};
+    std::uint64_t max_level_diff_{0};
+    bool use_fast_div_{false};
+    bool last_top_changed_{false};
 };
 
 }  // namespace hft::feed

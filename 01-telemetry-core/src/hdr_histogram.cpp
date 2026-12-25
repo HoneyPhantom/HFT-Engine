@@ -8,44 +8,53 @@
 
 namespace hft::telemetry {
 
-HdrHistogram::HdrHistogram(std::uint64_t lowest_discernible_value,
-                           std::uint64_t highest_trackable_value,
-                           int significant_digits) noexcept {
-    lowest_discernible_value_ = std::max<std::uint64_t>(1, lowest_discernible_value);
-    highest_trackable_value_ = std::max<std::uint64_t>(
-        highest_trackable_value, lowest_discernible_value_ * 2);
+namespace {
+
+constexpr std::uint32_t compute_sub_bucket_half_count_mag(int significant_digits) noexcept {
     const int clamped_digits = std::clamp(significant_digits, 1, 5);
-
-    unit_magnitude_ = static_cast<std::uint32_t>(std::bit_width(lowest_discernible_value_) - 1);
-
     std::uint64_t largest_single_unit_res = 2;
     for (int i = 0; i < clamped_digits; ++i) {
         largest_single_unit_res *= 10;
     }
-
     const auto sub_bucket_mag = static_cast<std::uint32_t>(
         std::bit_width(largest_single_unit_res - 1));
-    sub_bucket_half_count_magnitude_ = sub_bucket_mag > 0 ? (sub_bucket_mag - 1) : 0;
-    sub_bucket_count_ = 1U << (sub_bucket_half_count_magnitude_ + 1);
-    sub_bucket_half_count_ = sub_bucket_count_ >> 1;
-    sub_bucket_mask_ = (static_cast<std::uint64_t>(sub_bucket_count_) - 1ULL) << unit_magnitude_;
+    return sub_bucket_mag > 0 ? (sub_bucket_mag - 1) : 0;
+}
 
+constexpr std::uint32_t compute_bucket_count(std::uint32_t sub_bucket_count,
+                                             std::uint32_t unit_magnitude,
+                                             std::uint64_t highest_trackable_value) noexcept {
     std::uint64_t smallest_untrackable =
-        static_cast<std::uint64_t>(sub_bucket_count_) << unit_magnitude_;
-    bucket_count_ = 1;
-    while (smallest_untrackable <= highest_trackable_value_) {
+        static_cast<std::uint64_t>(sub_bucket_count) << unit_magnitude;
+    std::uint32_t buckets = 1;
+    while (smallest_untrackable <= highest_trackable_value) {
         if (smallest_untrackable > (UINT64_MAX >> 1)) {
-            ++bucket_count_;
+            ++buckets;
             break;
         }
         smallest_untrackable <<= 1;
-        ++bucket_count_;
+        ++buckets;
     }
+    return buckets;
+}
 
-    const std::size_t counts_len =
-        static_cast<std::size_t>(bucket_count_ + 1) * sub_bucket_half_count_;
-    counts_.assign(counts_len, 0);
-    for (std::size_t i = 0; i < counts_len; i += 512) {
+}  // namespace
+
+HdrHistogram::HdrHistogram(std::uint64_t lowest_discernible_value,
+                           std::uint64_t highest_trackable_value,
+                           int significant_digits) noexcept
+    : lowest_discernible_value_(std::max<std::uint64_t>(1, lowest_discernible_value)),
+      highest_trackable_value_(
+          std::max<std::uint64_t>(highest_trackable_value, lowest_discernible_value_ * 2)),
+      unit_magnitude_(static_cast<std::uint32_t>(std::bit_width(lowest_discernible_value_) - 1)),
+      sub_bucket_half_count_magnitude_(compute_sub_bucket_half_count_mag(significant_digits)),
+      sub_bucket_count_(1U << (sub_bucket_half_count_magnitude_ + 1)),
+      sub_bucket_half_count_(sub_bucket_count_ >> 1),
+      sub_bucket_mask_((static_cast<std::uint64_t>(sub_bucket_count_) - 1ULL) << unit_magnitude_),
+      bucket_count_(compute_bucket_count(sub_bucket_count_, unit_magnitude_,
+                                         highest_trackable_value_)),
+      counts_(static_cast<std::size_t>(bucket_count_ + 1) * sub_bucket_half_count_, 0) {
+    for (std::size_t i = 0; i < counts_.size(); i += 512) {
         volatile std::uint64_t* p = &counts_[i];
         *p = 0;
     }

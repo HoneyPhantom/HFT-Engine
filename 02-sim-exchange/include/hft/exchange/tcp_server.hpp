@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <poll.h>
 #include <vector>
 
 namespace hft::exchange {
@@ -27,6 +28,7 @@ public:
     void close() noexcept;
 
     void poll_io(int timeout_ms, std::size_t frame_size, MessageHandler& handler) noexcept;
+    void poll_output_only(MessageHandler& handler) noexcept;
     bool queue_send(int conn_fd, const void* data, std::size_t len) noexcept;
     void broadcast(const void* data, std::size_t len) noexcept;
 
@@ -48,6 +50,7 @@ private:
     int listen_fd_{-1};
     std::uint16_t bound_port_{0};
     std::vector<Connection> conns_;
+    std::vector<pollfd> pfds_;
 };
 
 }  // namespace hft::exchange

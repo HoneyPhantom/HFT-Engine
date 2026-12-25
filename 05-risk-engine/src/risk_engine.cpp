@@ -6,11 +6,10 @@
 namespace hft::risk {
 
 RiskEngine::RiskEngine(const RiskConfig& cfg, double starting_equity) noexcept
-    : config_(cfg),
+    : portfolio_{.peak_equity = starting_equity},
+      config_(cfg),
       starting_equity_(starting_equity),
-      fallback_limiter_(cfg.max_orders_per_sec) {
-    portfolio_.peak_equity = starting_equity_;
-}
+      fallback_limiter_(cfg.max_orders_per_sec) {}
 
 common::RiskDecision RiskEngine::evaluate(const common::OrderIntent& intent,
                                           const MarketView& market,
@@ -115,8 +114,12 @@ void RiskEngine::on_market_update(const MarketView& market, common::TimestampNs 
     if (ref_ticks <= 0.0) {
         return;
     }
-    const double mark_dollars = ref_ticks / static_cast<double>(common::kPriceScale);
+    static constexpr double kInvPriceScale = 1.0 / static_cast<double>(common::kPriceScale);
+    const double mark_dollars = ref_ticks * kInvPriceScale;
     portfolio_.last_mark_price = mark_dollars;
+    if (portfolio_.net_position == 0) {
+        return;
+    }
     recompute_mark_and_check_breakers(mark_dollars, ts_ns);
 }
 
@@ -180,6 +183,9 @@ void RiskEngine::reset_daily_session(double starting_equity) noexcept {
 
 DeterministicTokenBucket& RiskEngine::acquire_rate_limit_slot(
     std::uint32_t strategy_id) noexcept {
+    if (last_limiter_ != nullptr && last_strategy_id_ == strategy_id) [[likely]] {
+        return *last_limiter_;
+    }
     constexpr std::size_t kMask = kMaxStrategySlots - 1;
     std::size_t idx = (static_cast<std::size_t>(strategy_id) * 2654435761ULL) & kMask;
     for (std::size_t probe = 0; probe < kMaxStrategySlots; ++probe) {
@@ -188,9 +194,13 @@ DeterministicTokenBucket& RiskEngine::acquire_rate_limit_slot(
             slot.strategy_id = strategy_id;
             slot.occupied = true;
             slot.limiter.reconfigure(config_.max_orders_per_sec);
+            last_strategy_id_ = strategy_id;
+            last_limiter_ = &slot.limiter;
             return slot.limiter;
         }
         if (slot.strategy_id == strategy_id) {
+            last_strategy_id_ = strategy_id;
+            last_limiter_ = &slot.limiter;
             return slot.limiter;
         }
         idx = (idx + 1) & kMask;

@@ -27,6 +27,8 @@ struct StrategyConfig {
 
 class MicropriceImbalanceStrategy {
 public:
+    static constexpr std::int64_t kFracScale = 1'000'000;
+
     explicit MicropriceImbalanceStrategy(const StrategyConfig& cfg = {}) noexcept;
 
     void reset() noexcept;
@@ -72,12 +74,12 @@ public:
         }
 
         const std::int64_t diff_vol = bid_vol - ask_vol;
-        const double imb_rhs = cfg_.imbalance_threshold * static_cast<double>(total_vol);
+        const __int128 lhs_imb = static_cast<__int128>(diff_vol) * kFracScale;
+        const __int128 rhs_imb = static_cast<__int128>(imb_num_) * total_vol;
         const std::int64_t ofi_delta = snap.ofi - prev_ofi_;
         prev_ofi_ = snap.ofi;
 
-        if (static_cast<double>(diff_vol) < imb_rhs &&
-            static_cast<double>(diff_vol) > -imb_rhs) {
+        if (lhs_imb < rhs_imb && lhs_imb > -rhs_imb) {
             return false;
         }
 
@@ -88,21 +90,21 @@ public:
             return false;
         }
 
-        const double scaled_edge =
-            static_cast<double>(spread) * static_cast<double>(bq0 - aq0) * inv_tick_size_ +
-            cfg_.ofi_weight * static_cast<double>(ofi_delta) *
-                static_cast<double>(2 * top_denom);
-        const double edge_rhs = two_edge_thresh_ * static_cast<double>(top_denom);
+        __int128 lhs_edge =
+            static_cast<__int128>(spread) * (bq0 - aq0) * kFracScale;
+        if (ofi_weight_num_ != 0) {
+            lhs_edge += static_cast<__int128>(ofi_weight_num_) * ofi_delta *
+                        (2 * top_denom) * cfg_.tick_size_ticks;
+        }
+        const __int128 rhs_edge =
+            static_cast<__int128>(two_edge_num_) * top_denom * cfg_.tick_size_ticks;
 
-        if (static_cast<double>(diff_vol) >= imb_rhs && scaled_edge >= edge_rhs) {
-            const double inv_total = 1.0 / static_cast<double>(total_vol);
-            const double inv_top2 = 1.0 / static_cast<double>(2 * top_denom);
+        if (lhs_imb >= rhs_imb && lhs_edge >= rhs_edge) {
             out.signal_ts_ns = snap.local_ts_ns;
             out.source_seq = snap.seq_num;
             out.price = common::Price::from_ticks(snap.asks[0].price_ticks);
             out.qty = common::Qty{cfg_.order_qty};
-            out.signal_score =
-                static_cast<double>(diff_vol) * inv_total + scaled_edge * inv_top2;
+            out.signal_score = 0.0;
             out.symbol_id = cfg_.symbol_id;
             out.strategy_id = cfg_.strategy_id;
             out.side = common::Side::kBuy;
@@ -114,15 +116,12 @@ public:
             return true;
         }
 
-        if (static_cast<double>(diff_vol) <= -imb_rhs && scaled_edge <= -edge_rhs) {
-            const double inv_total = 1.0 / static_cast<double>(total_vol);
-            const double inv_top2 = 1.0 / static_cast<double>(2 * top_denom);
+        if (lhs_imb <= -rhs_imb && lhs_edge <= -rhs_edge) {
             out.signal_ts_ns = snap.local_ts_ns;
             out.source_seq = snap.seq_num;
             out.price = common::Price::from_ticks(snap.bids[0].price_ticks);
             out.qty = common::Qty{cfg_.order_qty};
-            out.signal_score =
-                static_cast<double>(diff_vol) * inv_total + scaled_edge * inv_top2;
+            out.signal_score = 0.0;
             out.symbol_id = cfg_.symbol_id;
             out.strategy_id = cfg_.strategy_id;
             out.side = common::Side::kSell;
@@ -143,8 +142,9 @@ public:
 
 private:
     StrategyConfig cfg_;
-    double inv_tick_size_{0.01};
-    double two_edge_thresh_{0.40};
+    std::int64_t imb_num_{250'000};
+    std::int64_t two_edge_num_{400'000};
+    std::int64_t ofi_weight_num_{0};
     std::uint64_t ticks_evaluated_{0};
     std::uint64_t signals_emitted_{0};
     common::TimestampNs last_signal_ts_ns_{0};

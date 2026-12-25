@@ -70,13 +70,15 @@ public:
 private:
     void feed_loop() noexcept;
     void hot_loop() noexcept;
-    void process_md_event(const IngressMdEvent& ev) noexcept;
+    void single_thread_loop() noexcept;
+    void process_md_event(const common::MdMessage& md, std::uint64_t rx_cycles) noexcept;
 
     static void on_oms_exec(void* ctx, const common::ExecReport& rep) noexcept;
     static void on_oms_discrepancy(void* ctx, const oms::Discrepancy& d) noexcept;
 
     AppConfig cfg_;
     telemetry::AsyncLogger* logger_{nullptr};
+    const telemetry::TscClock* clock_;
     feed::UdpFeedListener listener_;
     feed::MboOrderBook book_;
     strategy::MicropriceImbalanceStrategy strategy_;
