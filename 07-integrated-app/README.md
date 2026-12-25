@@ -22,21 +22,28 @@ Final tick-to-trade binary (`hft_trader`) wiring all modules (`01`–`06`) with 
 | Baseline polling | 2,500 | `--pin --dual` | 20,671 | 22,173.70 | 58,591 | 68,927 | 70,399 | 70,375 | `poll(1)` + per-spin `oms_.poll_once` + `50 µs` Mach RT |
 | Zero-poll recv | 2,500 | `--pin --dual` | 3,459 | 4,938.71 | 42,879 | 185,087 | 185,599 | 185,500 | Direct `::recv()` on `timeout_ms == 0`, RT disabled |
 | OMS batch + QoS | 2,500 | `--pin --dual` | 3,333 | 4,472.69 | 30,879 | 80,895 | 129,625 | 129,625 | Deferred OMS poll, `USER_INITIATED` maker, clamped `HdrHistogram` |
-| Realistic `n` (optimized) | 70,628 | `--no-pin --dual` | 2,625 | 4,054.25 | 27,807 | 62,015 | 162,815 | 587,458 | All Phase 01–06 opts + top-5 dirty gating (no phantom IOCs) |
-| Realistic `n` (optimized) | 65,157 | `--pin --dual` | 2,625 | 4,012.30 | 28,719 | 64,191 | 115,391 | 172,292 | Pinned dual-thread via `ZeroCopySPSC` |
-| **Realistic `n` (single-thread)** | **58,627** | **`--pin --single`** | **2,333** | **2,917.59** | **13,295** | **32,639** | **70,847** | **494,167** | **Eliminated cross-core `ZeroCopySPSC` hop on shared P-cores** |
+| Realistic `n` (optimized) | 61,178 | `--no-pin --dual` | 2,875 | 6,831.08 | 59,423 | 297,983 | 859,647 | 1,993,042 | Unpinned dual-thread via `ZeroCopySPSC` |
+| Realistic `n` (optimized) | 61,745 | `--pin --dual` | 2,667 | 5,618.86 | 39,007 | 227,199 | 2,191,359 | 10,000,000 | Single macOS cross-core SPSC preemption outlier |
+| **Realistic `n` (single-thread)** | **57,810** | **`--pin --single`** | **2,293** | **2,973.62** | **15,167** | **35,071** | **64,191** | **100,542** | **Eliminated cross-core `ZeroCopySPSC` hop on shared P-cores** |
 
 ---
 
 ## Realistic Demo Summary (`--demo --cycles 20000 --sleep-us 100 --pin --single-thread`)
 
 ```text
-=== HFT Integrated Demo Summary ===
-Cores (pin=on mode=single): feed=0 hot=1 exch=2 maker=3 cold_logger=4
-MD accepted=179105 dupes=179105 | Book updates=179105 | Signals=58627 | Orders sent=58627
-Risk approved=58627 rejected=0 | Net pos=880 daily_pnl=-2964.80
-OMS matched=117254 discrepancies=0
-[Tick-To-Trade] n=58627 | min=1542 ns | mean=2917.59 ns | p50=2333 | p90=4001 | p99=13295 | p99.9=32639 | p99.99=70847 | p99.999=494167 | max=494167 ns
+=== HFT Integrated Demo Summary (--pin --single-thread) ===
+  Cores     : hot=1  exch=2  maker=3  cold_logger=4
+  Feed / MD : accepted=178,220     dupes=178,220     book_updates=178,220
+  Strategy  : signals=57,810       orders_sent=57,810
+  Risk      : approved=57,810      rejected=0        net_pos=940      daily_pnl=-2,922.40
+  OMS       : matched=115,620      discrepancies=0
+
+  Tick-to-Trade Latency (n = 57,810)
+    min     :      1,458 ns      p99     :     15,167 ns
+    p50     :      2,293 ns      p99.9   :     35,071 ns
+    mean    :   2,973.62 ns      p99.99  :     64,191 ns
+    p90     :      4,001 ns      p99.999 :    100,542 ns
+                                 max     :    100,542 ns
 ```
 
 ---

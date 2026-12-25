@@ -23,45 +23,66 @@ Modular C++23 tick-to-trade trading engine, simulated exchange, deterministic pr
 
 ## Realistic End-to-End Demo Summary & Latency Histogram
 
-Measured on macOS Apple Silicon (`arm64-apple-darwin27.0.0`, 8 cores: 4 P-cores + 4 E-cores, Release build) running `./build-release/07-integrated-app/hft_trader --demo --cycles 20000 --sleep-us 100` (`58k–71k` real TCP+UDP tick-to-trade orders, `0` discrepancies, `0` rejects):
+Measured on macOS Apple Silicon (`arm64-apple-darwin27.0.0`, 8 cores: 4 P-cores + 4 E-cores, Release build) running `./build-release/07-integrated-app/hft_trader --demo --cycles 20000 --sleep-us 100` (`57k–62k` real TCP+UDP tick-to-trade orders, `0` discrepancies, `0` rejects):
 
 ```text
 === HFT Integrated Demo Summary (--no-pin --dual-thread) ===
-Cores (pin=off mode=dual): feed=0 hot=1 exch=2 maker=3 cold_logger=4
-MD accepted=192592 dupes=192592 | Book updates=192592 | Signals=70628 | Orders sent=70628
-Risk approved=70628 rejected=0 | Net pos=2320 daily_pnl=-3659.20
-OMS matched=141256 discrepancies=0
-[Tick-To-Trade] n=70628 | min=1375 ns | mean=4054.25 ns | p50=2625 | p90=6043 | p99=27807 | p99.9=62015 | p99.99=162815 | p99.999=587458 | max=587458 ns
+  Cores     : unpinned (OS scheduler)
+  Feed / MD : accepted=182,352     dupes=182,352     book_updates=182,352
+  Strategy  : signals=61,178       orders_sent=61,178
+  Risk      : approved=61,178      rejected=0        net_pos=1,540    daily_pnl=-3,151.80
+  OMS       : matched=122,356      discrepancies=0
+
+  Tick-to-Trade Latency (n = 61,178)
+    min     :      1,333 ns      p99     :     59,423 ns
+    p50     :      2,875 ns      p99.9   :    297,983 ns
+    mean    :   6,831.08 ns      p99.99  :    859,647 ns
+    p90     :     11,879 ns      p99.999 :  1,993,042 ns
+                                 max     :  1,993,042 ns
 
 === HFT Integrated Demo Summary (--pin --dual-thread) ===
-Cores (pin=on mode=dual): feed=0 hot=1 exch=2 maker=3 cold_logger=4
-MD accepted=186520 dupes=186520 | Book updates=186520 | Signals=65157 | Orders sent=65157
-Risk approved=65157 rejected=0 | Net pos=1410 daily_pnl=-3343.60
-OMS matched=130314 discrepancies=0
-[Tick-To-Trade] n=65157 | min=1292 ns | mean=4012.30 ns | p50=2625 | p90=5795 | p99=28719 | p99.9=64191 | p99.99=115391 | p99.999=172292 | max=172292 ns
+  Cores     : feed=0  hot=1  exch=2  maker=3  cold_logger=4
+  Feed / MD : accepted=182,781     dupes=182,781     book_updates=182,781
+  Strategy  : signals=61,745       orders_sent=61,745
+  Risk      : approved=61,745      rejected=0        net_pos=1,990    daily_pnl=-3,170.40
+  OMS       : matched=123,490      discrepancies=0
+
+  Tick-to-Trade Latency (n = 61,745)
+    min     :      1,375 ns      p99     :     39,007 ns
+    p50     :      2,667 ns      p99.9   :    227,199 ns
+    mean    :   5,618.86 ns      p99.99  :  2,191,359 ns
+    p90     :      8,631 ns      p99.999 : 10,000,000 ns
+                                 max     : 10,000,000 ns
 
 === HFT Integrated Demo Summary (--pin --single-thread) ===
-Cores (pin=on mode=single): feed=0 hot=1 exch=2 maker=3 cold_logger=4
-MD accepted=179105 dupes=179105 | Book updates=179105 | Signals=58627 | Orders sent=58627
-Risk approved=58627 rejected=0 | Net pos=880 daily_pnl=-2964.80
-OMS matched=117254 discrepancies=0
-[Tick-To-Trade] n=58627 | min=1542 ns | mean=2917.59 ns | p50=2333 | p90=4001 | p99=13295 | p99.9=32639 | p99.99=70847 | p99.999=494167 | max=494167 ns
+  Cores     : hot=1  exch=2  maker=3  cold_logger=4
+  Feed / MD : accepted=178,220     dupes=178,220     book_updates=178,220
+  Strategy  : signals=57,810       orders_sent=57,810
+  Risk      : approved=57,810      rejected=0        net_pos=940      daily_pnl=-2,922.40
+  OMS       : matched=115,620      discrepancies=0
+
+  Tick-to-Trade Latency (n = 57,810)
+    min     :      1,458 ns      p99     :     15,167 ns
+    p50     :      2,293 ns      p99.9   :     35,071 ns
+    mean    :   2,973.62 ns      p99.99  :     64,191 ns
+    p90     :      4,001 ns      p99.999 :    100,542 ns
+                                 max     :    100,542 ns
 ```
 
-*(Note: `--pin --single-thread` eliminates cross-core `ZeroCopySPSC` handoff contention across macOS's 4 shared P-cores, cutting `mean` by ~27% and `p99`/`p99.9` roughly in half vs dual-thread. Isolated `p99.999`/`max` spikes reflect macOS XNU preemption on un-isolated cores.)*
+*(Note: `--pin --single-thread` eliminates cross-core `ZeroCopySPSC` handoff contention across macOS's 4 shared P-cores, cutting `mean` by ~47%, `p99` by 2.6×, and `p99.9` by 6.5× vs `--pin --dual-thread`, and avoiding the `10 ms` histogram-cap preemption outlier.)*
 
-### Tick-to-Trade Percentile Histogram (`--pin --single-thread`, `n=58,627`, linear scale, `ns`)
+### Tick-to-Trade Percentile Histogram (`--pin --single-thread`, `n=57,810`, linear scale, `ns`)
 
 ```text
-min      :   1,542 ns |█
-p50      :   2,333 ns |█
-mean     :   2,918 ns |█
-p90      :   4,001 ns |█
-p99      :  13,295 ns |██
-p99.9    :  32,639 ns |█████
-p99.99   :  70,847 ns |███████████
-p99.999  : 494,167 ns |████████████████████████████████████████████████████████████████████████████████
-max      : 494,167 ns |████████████████████████████████████████████████████████████████████████████████
+min      :   1,458 ns |█
+p50      :   2,293 ns |██
+mean     :   2,974 ns |██
+p90      :   4,001 ns |███
+p99      :  15,167 ns |████████████
+p99.9    :  35,071 ns |████████████████████████████
+p99.99   :  64,191 ns |███████████████████████████████████████████████████
+p99.999  : 100,542 ns |████████████████████████████████████████████████████████████████████████████████
+max      : 100,542 ns |████████████████████████████████████████████████████████████████████████████████
 ```
 
 ---
@@ -82,7 +103,7 @@ All benchmarks run without Mach `50 µs` RT throttling (`pin_thread(..., kHotRea
 | **05** | `bench_risk_engine` | `RiskEngine::evaluate` | 2M | **21.26 M/s** | **29.20** | **42** | **42** | **42** | **167** | 9,375 | 104,417 |
 | **06** | `bench_oms` | Encode + Submit + Fill + Reconcile | 1M | **11.70 M/s** | **67.19** | 83 | 125 | **208** | **1,500** | 16,671 | 47,667 |
 | **03–06** | *Derived Sum* | **Pure In-Memory Sum (`Book + Strat + Risk + OMS`)** | 1M–2M | — | **153.64** | 167† | 292† | — | — | — | — |
-| **07** | `hft_trader --demo --pin --single-thread` | Full Tick-to-Trade (UDP $\rightarrow$ Book $\rightarrow$ Strat $\rightarrow$ Risk $\rightarrow$ TCP TX) | **58,627** | 179.1k MD msgs | **2,917.59** | **2,333** | **13,295** | **32,639** | **70,847** | **494,167** | **494,167** |
+| **07** | `hft_trader --demo --pin --single-thread` | Full Tick-to-Trade (UDP $\rightarrow$ Book $\rightarrow$ Strat $\rightarrow$ Risk $\rightarrow$ TCP TX) | **57,810** | 178.2k MD msgs | **2,973.62** | **2,293** | **15,167** | **35,071** | **64,191** | **100,542** | **100,542** |
 
 *\*Note: `ZeroCopySPSC` consumer uses `consume_batch(..., 64)` (single batched `release` store), one `isb` barrier (`stop_cycles()`) per batch followed by `now_cycles()` (`mrs cntvct_el0`) per slot (preserving zero inversions after the `acquire` load of `write_idx_`), and an L1-resident `4096`-slot cycle accumulator flushed post-run. Across the prior 5-run check, steady-state queueing was eliminated (`p50=42 ns` on 4/5 runs, `p90=83 ns` on 3/5 runs, clean `mean=252.70–550.77 ns`, `47.79–55.32 M/s`); 2/5 runs still saw isolated `432–496 µs` macOS XNU preemption spikes. ARM64 `cntvct_el0` resolution is `41.67 ns` (`24 MHz`), so sub-42 ns operations quantize to `0` or `42 ns`.*
 
@@ -96,7 +117,7 @@ All benchmarks run without Mach `50 µs` RT throttling (`pin_thread(..., kHotRea
 | **L2 Kernel Bypass (`ef_vi` + CTPIO, isolated Linux)** | ~1.0 – 1.8 µs | ~2 – 5 µs | Dedicated `isolcpus`, zero kernel syscalls |
 | **User-Space TCP (`OpenOnload`, isolated Linux)** | ~1.5 – 5.0 µs | ~5 – 15 µs | Accelerated POSIX sockets |
 | **HFT-Engine Pure In-Memory Core (Book+Strat+Risk+OMS)** | **~154 ns mean** | Sub-µs | Matches Tier-2 CPU business logic speed |
-| **HFT-Engine Full Demo (POSIX loopback, macOS ARM64)** | **2.33 µs** | **13.3 – 32.6 µs** | ~93% of latency is kernel TCP/UDP + OS scheduling |
+| **HFT-Engine Full Demo (POSIX loopback, macOS ARM64)** | **2.29 µs** | **15.2 – 35.1 µs** | ~93% of latency is kernel TCP/UDP + OS scheduling |
 
 ---
 
@@ -128,7 +149,7 @@ All benchmarks run without Mach `50 µs` RT throttling (`pin_thread(..., kHotRea
 ### 4. Hot/Cold Core Pinning, QoS Separation & Single-Thread Mode
 - **Linux**: `pthread_setaffinity_np` + `SCHED_FIFO` (hot) / `SCHED_BATCH` (cold).
 - **macOS Apple Silicon**: `kHotRealtime` $\rightarrow$ `QOS_CLASS_USER_INTERACTIVE` (P-cores), `kHotInteractive` $\rightarrow$ `QOS_CLASS_USER_INITIATED` (maker), `kColdBackground` $\rightarrow$ `QOS_CLASS_UTILITY` (`AsyncLogger` on E-cores); removed `50 µs` Mach RT budget throttling from spinning loops and all 6 benchmarks.
-- **Single-thread mode (`--single-thread`)**: Runs UDP ingress + book + strategy + risk + OMS TX on one pinned thread without cross-core `ZeroCopySPSC` handoff (`2.33 µs` `p50`, `2.92 µs` `mean`, `13.3 µs` `p99` across `n=58,627`).
+- **Single-thread mode (`--single-thread`)**: Runs UDP ingress + book + strategy + risk + OMS TX on one pinned thread without cross-core `ZeroCopySPSC` handoff (`2.29 µs` `p50`, `2.97 µs` `mean`, `15.2 µs` `p99`, `100.5 µs` `max` across `n=57,810`).
 
 ---
 

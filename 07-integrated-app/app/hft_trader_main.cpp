@@ -1,5 +1,6 @@
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
@@ -19,6 +20,143 @@ std::atomic<bool> g_stop{false};
 
 void on_signal(int) {
     g_stop.store(true, std::memory_order_release);
+}
+
+const char* format_u64(char* buf, std::size_t size, std::uint64_t value) noexcept {
+    char raw[32];
+    const int n = std::snprintf(raw, sizeof(raw), "%llu",
+                                static_cast<unsigned long long>(value));
+    if (n <= 0 || size == 0) {
+        if (size > 0) {
+            buf[0] = '\0';
+        }
+        return buf;
+    }
+    const auto len = static_cast<std::size_t>(n);
+    const std::size_t commas = (len > 1) ? (len - 1) / 3 : 0;
+    const std::size_t out_len = len + commas;
+    if (out_len + 1 > size) {
+        std::snprintf(buf, size, "%s", raw);
+        return buf;
+    }
+    buf[out_len] = '\0';
+    std::size_t dst = out_len;
+    std::size_t group = 0;
+    for (std::size_t i = len; i > 0; --i) {
+        if (group == 3) {
+            buf[--dst] = ',';
+            group = 0;
+        }
+        buf[--dst] = raw[i - 1];
+        ++group;
+    }
+    return buf;
+}
+
+const char* format_i64(char* buf, std::size_t size, std::int64_t value) noexcept {
+    if (size == 0) {
+        return buf;
+    }
+    if (value < 0) {
+        buf[0] = '-';
+        const std::uint64_t mag = static_cast<std::uint64_t>(-(value + 1)) + 1ULL;
+        format_u64(buf + 1, size - 1, mag);
+        return buf;
+    }
+    return format_u64(buf, size, static_cast<std::uint64_t>(value));
+}
+
+const char* format_fixed2(char* buf, std::size_t size, double value) noexcept {
+    const bool neg = value < 0.0;
+    const double abs_val = neg ? -value : value;
+    const std::uint64_t scaled = static_cast<std::uint64_t>(std::llround(abs_val * 100.0));
+    char whole[32];
+    format_u64(whole, sizeof(whole), scaled / 100ULL);
+    std::snprintf(buf, size, "%s%s.%02llu",
+                  neg ? "-" : "",
+                  whole,
+                  static_cast<unsigned long long>(scaled % 100ULL));
+    return buf;
+}
+
+void print_latency_summary(const hft::telemetry::LatencySummary& s) noexcept {
+    char n_buf[32], min_buf[32], p50_buf[32], mean_buf[32], p90_buf[32];
+    char p99_buf[32], p999_buf[32], p9999_buf[32], p99999_buf[32], max_buf[32];
+    format_u64(n_buf, sizeof(n_buf), s.count);
+    format_u64(min_buf, sizeof(min_buf), s.min);
+    format_u64(p50_buf, sizeof(p50_buf), s.p50);
+    format_fixed2(mean_buf, sizeof(mean_buf), s.mean);
+    format_u64(p90_buf, sizeof(p90_buf), s.p90);
+    format_u64(p99_buf, sizeof(p99_buf), s.p99);
+    format_u64(p999_buf, sizeof(p999_buf), s.p99_9);
+    format_u64(p9999_buf, sizeof(p9999_buf), s.p99_99);
+    format_u64(p99999_buf, sizeof(p99999_buf), s.p99_999);
+    format_u64(max_buf, sizeof(max_buf), s.max);
+
+    std::printf(
+        "\n"
+        "  Tick-to-Trade Latency (n = %s)\n"
+        "    min     : %10s ns      p99     : %10s ns\n"
+        "    p50     : %10s ns      p99.9   : %10s ns\n"
+        "    mean    : %10s ns      p99.99  : %10s ns\n"
+        "    p90     : %10s ns      p99.999 : %10s ns\n"
+        "                                 max     : %10s ns\n",
+        n_buf,
+        min_buf, p99_buf,
+        p50_buf, p999_buf,
+        mean_buf, p9999_buf,
+        p90_buf, p99999_buf,
+        max_buf);
+}
+
+void print_demo_summary(const hft::app::TickToTradeNode& trader,
+                        const hft::common::CoreTopology& cores,
+                        bool pin,
+                        bool single_thread) noexcept {
+    char acc[32], dup[32], upd[32], sig[32], ord[32];
+    char app[32], rej[32], pos[32], pnl[32], mat[32], disc[32];
+    const auto& arb = trader.listener().arbitrator().stats();
+    const auto& risk_cnt = trader.risk().counters();
+    const auto& port = trader.risk().portfolio();
+    const auto& rec = trader.oms().reconciler();
+
+    format_u64(acc, sizeof(acc), arb.accepted);
+    format_u64(dup, sizeof(dup), arb.duplicates);
+    format_u64(upd, sizeof(upd), trader.book().update_count());
+    format_u64(sig, sizeof(sig), trader.strategy().signals_emitted());
+    format_u64(ord, sizeof(ord), trader.orders_sent());
+    format_u64(app, sizeof(app), risk_cnt.approved);
+    format_u64(rej, sizeof(rej), risk_cnt.rejected);
+    format_i64(pos, sizeof(pos), port.net_position);
+    format_fixed2(pnl, sizeof(pnl), port.daily_pnl);
+    format_u64(mat, sizeof(mat), rec.matched_count());
+    format_u64(disc, sizeof(disc), rec.total_discrepancies());
+
+    std::printf("=== HFT Integrated Demo Summary (%s %s) ===\n",
+                pin ? "--pin" : "--no-pin",
+                single_thread ? "--single-thread" : "--dual-thread");
+    if (!pin) {
+        std::printf("  Cores     : unpinned (OS scheduler)\n");
+    } else if (single_thread) {
+        std::printf("  Cores     : hot=%d  exch=%d  maker=%d  cold_logger=%d\n",
+                    cores.hot_strategy_core, cores.hot_exchange_core,
+                    cores.hot_maker_core, cores.cold_logger_core);
+    } else {
+        std::printf("  Cores     : feed=%d  hot=%d  exch=%d  maker=%d  cold_logger=%d\n",
+                    cores.hot_feed_core, cores.hot_strategy_core,
+                    cores.hot_exchange_core, cores.hot_maker_core,
+                    cores.cold_logger_core);
+    }
+    std::printf(
+        "  Feed / MD : accepted=%-10s  dupes=%-10s  book_updates=%s\n"
+        "  Strategy  : signals=%-11s  orders_sent=%s\n"
+        "  Risk      : approved=%-10s  rejected=%-7s  net_pos=%-7s  daily_pnl=%s\n"
+        "  OMS       : matched=%-11s  discrepancies=%s\n",
+        acc, dup, upd,
+        sig, ord,
+        app, rej, pos, pnl,
+        mat, disc);
+    print_latency_summary(trader.tick_to_trade_hist().summary());
 }
 
 int run_demo(int cycles, int sleep_us, const hft::common::CoreTopology& cores,
@@ -135,28 +273,7 @@ int run_demo(int cycles, int sleep_us, const hft::common::CoreTopology& cores,
     logger.flush();
     logger.stop();
 
-    std::printf(
-        "=== HFT Integrated Demo Summary ===\n"
-        "Cores (pin=%s mode=%s): feed=%d hot=%d exch=%d maker=%d cold_logger=%d\n"
-        "MD accepted=%llu dupes=%llu | Book updates=%llu | Signals=%llu | Orders sent=%llu\n"
-        "Risk approved=%llu rejected=%llu | Net pos=%lld daily_pnl=%.2f\n"
-        "OMS matched=%llu discrepancies=%llu\n",
-        pin ? "on" : "off",
-        single_thread ? "single" : "dual",
-        cores.hot_feed_core, cores.hot_strategy_core, cores.hot_exchange_core,
-        cores.hot_maker_core, cores.cold_logger_core,
-        static_cast<unsigned long long>(trader.listener().arbitrator().stats().accepted),
-        static_cast<unsigned long long>(trader.listener().arbitrator().stats().duplicates),
-        static_cast<unsigned long long>(trader.book().update_count()),
-        static_cast<unsigned long long>(trader.strategy().signals_emitted()),
-        static_cast<unsigned long long>(trader.orders_sent()),
-        static_cast<unsigned long long>(trader.risk().counters().approved),
-        static_cast<unsigned long long>(trader.risk().counters().rejected),
-        static_cast<long long>(trader.risk().portfolio().net_position),
-        trader.risk().portfolio().daily_pnl,
-        static_cast<unsigned long long>(trader.oms().reconciler().matched_count()),
-        static_cast<unsigned long long>(trader.oms().reconciler().total_discrepancies()));
-    trader.tick_to_trade_hist().print_summary(stdout, "Tick-To-Trade", "ns");
+    print_demo_summary(trader, cores, pin, single_thread);
     return 0;
 }
 
@@ -251,6 +368,6 @@ int main(int argc, char** argv) {
     logger.flush();
     logger.stop();
 
-    node.tick_to_trade_hist().print_summary(stdout, "Tick-To-Trade", "ns");
+    print_latency_summary(node.tick_to_trade_hist().summary());
     return 0;
 }
